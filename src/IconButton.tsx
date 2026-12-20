@@ -9,6 +9,7 @@ export default function IconButton({
   agentControl,
   disabled = false,
   appearance = "standard",
+  tooltipPlacement = "top",
 }: {
   icon: LucideIcon;
   label: string;
@@ -17,6 +18,7 @@ export default function IconButton({
   agentControl?: string;
   disabled?: boolean;
   appearance?: "standard" | "glyph";
+  tooltipPlacement?: "top" | "bottom" | "left" | "right";
 }) {
   return (
     <TooltipTrigger delay={500}>
@@ -29,7 +31,7 @@ export default function IconButton({
       >
         <Icon size={appearance === "glyph" ? 14 : 17} strokeWidth={1.6} aria-hidden="true" />
       </Button>
-      <Tooltip className="control-tooltip" offset={7}>
+      <Tooltip className="control-tooltip" offset={7} placement={tooltipPlacement}>
         {label}
       </Tooltip>
     </TooltipTrigger>
