@@ -4,7 +4,7 @@
   gap: var(--space-4);
   margin-block-end: var(--space-4);
 }
-.task-header h1 {
+.project-content .task-header h1 {
   flex: 1;
   margin: 0;
 }
@@ -79,8 +79,9 @@
   display: flex;
   align-items: baseline;
   flex: 1;
+  flex-wrap: wrap;
   align-self: stretch;
-  gap: var(--space-3);
+  gap: 0 var(--space-3);
   min-width: 0;
   padding: 10px var(--space-2) 10px var(--space-1);
   color: var(--ink);
@@ -93,8 +94,7 @@
   overflow-wrap: anywhere;
 }
 .task-open > small {
-  flex: 0 1 auto;
-  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   color: var(--muted);
   font-size: var(--text-detail-size);
@@ -238,7 +238,7 @@
   font-size: var(--text-heading-size);
   line-height: 22px;
 }
-.task-body h1 {
+.project-content .task-body h1 {
   margin: 0 0 var(--space-3);
 }
 .task-body p {
@@ -423,9 +423,6 @@
   }
   .task-open {
     flex-basis: calc(100% - 80px);
-    flex-wrap: wrap;
-    column-gap: var(--space-3);
-    row-gap: 0;
   }
   .task-chip[data-empty] {
     display: none;
