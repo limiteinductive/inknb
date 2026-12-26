@@ -400,3 +400,12 @@ test("keeps a short to-do list that only the human checks off", () => {
   expect(project.todos).toHaveLength(4);
   expect(agentProjectActionSchema.safeParse({ kind: "todo-done", id: first, done: true }).success).toBe(false);
 });
+
+test("lets agents drop a topic nobody relies on", () => {
+  const remove = { kind: "topic-remove", topicId: soil } as const;
+  expect(applyAgentAction(garden(), remove, "tutor").topics).toEqual([]);
+  const linked = applyHumanAction(garden(), { kind: "task-update", id: bed, patch: { topicIds: [soil] } });
+  expect(() => applyAgentAction(linked, remove, "tutor")).toThrow("A task depends");
+  const noted = applyHumanAction(garden(), { kind: "note-add", id: crypto.randomUUID(), targetId: soil, text: "It drains." });
+  expect(() => applyAgentAction(noted, remove, "tutor")).toThrow("The human has written");
+});

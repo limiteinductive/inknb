@@ -127,7 +127,7 @@ Chat, task notes, send-back reasons, and aside replies share one message compose
 
 ## Understanding
 
-The topic list and the selected topic sit side by side. In a narrow window they become two pages with a link back. The list shows a level as a bar, or Not checked, because an empty bar means Unaware. The topic names the level in words. A dot marks a topic where an agent replied to the human.
+The open question is the largest text on the page. Its setup sits above it at reading size, and the composer below. The reason for the current level comes last. The topic list stays muted beside it. In a narrow window they become two pages with a link back. An unchecked topic shows no bar, because an empty bar means Unaware. The topic names the level in words. A dot marks a topic where an agent replied to the human.
 
 ## Reading agent messages
 

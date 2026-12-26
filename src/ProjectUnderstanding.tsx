@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Button } from "react-aria-components";
 import { ArrowLeft } from "lucide-react";
 import { needsReply } from "./project";
-import type { Project } from "./project";
+import type { Project, ProjectAside } from "./project";
 import { MessageComposer } from "./MessageComposer";
-import { Aside, perform } from "./ProjectAside";
+import { act, Aside, perform } from "./ProjectAside";
 import { workspace } from "./window-workspace";
 import "./project-understanding.css";
 
@@ -19,10 +19,18 @@ const levels = [
   "Knows edge cases",
 ];
 
-function Level({ level }: { level: number | null }) {
-  if (level === null) return <small>Not checked</small>;
+const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+
+function splitQuestion(text: string): { setup: string; question: string } {
+  const last = [...sentences.segment(text)].at(-1);
+  if (!last?.segment.trim().endsWith("?")) return { setup: text, question: "" };
+  return { setup: text.slice(0, last.index).trim(), question: last.segment.trim() };
+}
+
+function Level({ level }: { level: number }) {
+  const name = levels[level];
   return (
-    <span className="topic-level" role="img" aria-label={levels[level]}>
+    <span className="topic-level" role="img" aria-label={name} title={name}>
       {[1, 2, 3, 4, 5].map((step) => (
         <i key={step} data-reached={step <= level || undefined} />
       ))}
@@ -30,41 +38,87 @@ function Level({ level }: { level: number | null }) {
   );
 }
 
+function OpenQuestion({ topic }: { topic: Topic }) {
+  return <p className="topic-question">What can you explain about {topic.title}?</p>;
+}
+
+function TopicThread({ aside, topic }: { aside: ProjectAside; topic: Topic }) {
+  const { id, kind, messages } = aside;
+  const current = messages.filter(({ author }) => author === "agent").at(-1);
+  const answered = messages.some(({ author }) => author === "human");
+  return (
+    <div className="topic-thread">
+      {!current && <OpenQuestion topic={topic} />}
+      {messages.map((message) => {
+        if (message !== current)
+          return (
+            <p key={message.id} data-author={message.author}>
+              {message.text}
+            </p>
+          );
+        const { setup, question } = splitQuestion(message.text);
+        return (
+          <div key={message.id}>
+            {setup && <p>{setup}</p>}
+            {question && <p className="topic-question">{question}</p>}
+          </div>
+        );
+      })}
+      <MessageComposer
+        draftKey={`aside:${id}`}
+        label={
+          messages.at(-1)?.author === "human" ? "Add to your answer" : "Answer in your own words"
+        }
+        action="Send"
+        onSend={(text) => perform({ kind: "aside-reply", id, text })}
+      />
+      <Button
+        className="text-button"
+        data-inknb-control={`project.resolve:${id}`}
+        onPress={() => void act({ kind: "aside-resolve", id })}
+      >
+        {kind === "question" && !answered ? "Skip question" : "Resolve"}
+      </Button>
+    </div>
+  );
+}
+
 function TopicDetail({ topic, asides }: { topic: Topic } & Pick<Project, "asides">) {
   const open = asides.filter((aside) => aside.targetId === topic.id && !aside.resolved);
+  const threads = open.filter(({ kind }) => kind === "question" || kind === "note");
+  const remarks = open.filter((aside) => !threads.includes(aside));
   return (
     <section className="topic-detail" aria-labelledby="topic-heading">
-      <Button className="text-button" onPress={() => workspace.showProject("understanding")}>
+      <Button className="text-button" data-back onPress={() => workspace.showProject("understanding")}>
         <ArrowLeft size={14} aria-hidden="true" />
         Understanding
       </Button>
       <h2 id="topic-heading">{topic.title}</h2>
-      <p className="topic-standing">
-        {topic.level === null ? "Not checked" : levels[topic.level]}
-      </p>
-      {topic.reason && <p>{topic.reason}</p>}
-      {open.map((aside) => (
-        <Aside
-          key={aside.id}
-          aside={aside}
-          prompt={
-            aside.messages.at(-1)?.author === "human"
-              ? "Add to your answer"
-              : "Answer in your own words"
-          }
-        />
+      {threads.map((aside) => (
+        <TopicThread key={aside.id} aside={aside} topic={topic} />
       ))}
-      {!open.length && (
-        <MessageComposer
-          key={topic.id}
-          draftKey={`topic:${topic.id}`}
-          label="Explain it in your own words"
-          action="Send"
-          onSend={(text) =>
-            perform({ kind: "note-add", id: crypto.randomUUID(), targetId: topic.id, text })
-          }
-        />
+      {!threads.length && (
+        <div className="topic-thread" key={topic.id}>
+          <OpenQuestion topic={topic} />
+          <MessageComposer
+            draftKey={`topic:${topic.id}`}
+            label="Answer in your own words"
+            action="Send"
+            onSend={(text) =>
+              perform({ kind: "note-add", id: crypto.randomUUID(), targetId: topic.id, text })
+            }
+          />
+        </div>
       )}
+      {topic.level !== null && (
+        <div className="topic-standing">
+          <strong>{levels[topic.level]}</strong>
+          {topic.reason && <p>{topic.reason}</p>}
+        </div>
+      )}
+      {remarks.map((aside) => (
+        <Aside key={aside.id} aside={aside} />
+      ))}
     </section>
   );
 }
@@ -101,7 +155,7 @@ export default function ProjectUnderstanding({
                     {waiting && (
                       <i className="topic-waiting" role="img" aria-label="Needs your reply" />
                     )}
-                    <Level level={topic.level} />
+                    {topic.level !== null && <Level level={topic.level} />}
                   </Button>
                 </li>
               );

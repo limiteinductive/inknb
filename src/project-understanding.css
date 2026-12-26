@@ -1,7 +1,7 @@
 .understanding {
   display: grid;
-  grid-template-columns: 296px minmax(0, 560px);
-  column-gap: 64px;
+  grid-template-columns: 264px minmax(0, 600px);
+  column-gap: 72px;
 }
 .understanding > :is(h1, .project-hint) {
   grid-column: 1 / -1;
@@ -14,16 +14,17 @@
   min-height: 40px;
   margin-inline: calc(-1 * var(--space-3));
   padding: var(--space-2) var(--space-3);
-  color: var(--ink);
+  color: var(--muted);
   font: var(--text-body-size)/var(--text-body-height) var(--interface-font);
   text-align: start;
   border-radius: var(--radius-control);
 }
 .topic-row:hover {
-  background: var(--hover);
+  color: var(--ink);
 }
 .topic-row[aria-current] {
-  background: var(--library-selected);
+  color: var(--ink);
+  background: var(--hover);
 }
 .topic-row[data-focus-visible] {
   outline: 2px solid var(--accent);
@@ -33,10 +34,6 @@
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.topic-row > small {
-  color: var(--muted);
-  font-size: var(--text-detail-size);
 }
 .topic-waiting {
   flex: none;
@@ -63,47 +60,63 @@
   position: sticky;
   top: var(--toolbar-height, 52px);
   align-self: start;
+  display: grid;
+  gap: var(--space-8);
   min-width: 0;
   padding-block-start: var(--space-2);
   font: 15px/24px var(--interface-font);
 }
-.topic-detail > .text-button {
-  display: none;
-}
-.topic-detail h2 {
-  margin: 0;
-  font: var(--weight-heading) 18px/24px var(--interface-font);
-  overflow-wrap: anywhere;
-}
 .topic-detail p {
-  margin: 0 0 var(--space-6);
+  margin: 0;
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-.topic-detail > .topic-standing {
-  color: var(--muted);
-  font-size: var(--text-body-size);
+.topic-detail > [data-back] {
+  display: none;
 }
-.topic-detail > .topic-standing:has(+ p) {
-  margin-block-end: var(--space-3);
+.topic-thread {
+  display: grid;
+  gap: var(--space-4);
 }
-.topic-detail .project-aside {
-  margin: 0 0 var(--space-6);
-  padding: 0;
-  background: none;
-}
-.topic-detail .project-aside p {
-  margin: 0 0 var(--space-3);
+.topic-thread > p {
   white-space: pre-wrap;
 }
-.topic-detail .project-aside p[data-author="human"] {
-  width: fit-content;
+.topic-thread > p[data-author="human"] {
+  justify-self: end;
   max-width: 85%;
-  margin-inline-start: auto;
   padding: var(--space-2) var(--space-3);
+  background: var(--human-message-surface);
+  border-radius: var(--radius-control);
 }
-.topic-detail .project-aside p[data-author="agent"]:last-of-type {
+.topic-detail .topic-question {
+  font: var(--weight-heading) 22px/30px var(--interface-font);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.topic-thread p + .topic-question {
+  margin-block-start: var(--space-3);
+}
+.topic-thread > .message-composer {
+  margin-block-start: var(--space-2);
+}
+.topic-thread > .text-button {
+  justify-self: end;
+  margin-block-start: calc(-1 * var(--space-2));
+}
+.topic-standing > strong {
   font-weight: var(--weight-heading);
+}
+.topic-standing > p {
+  color: var(--muted);
+}
+.understanding > h1,
+.topic-detail > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 @container (max-width: 760px) {
   .understanding {
@@ -113,16 +126,31 @@
   .understanding[data-open] > :is(h1, ul) {
     display: none;
   }
+  .understanding > h1,
+  .topic-detail > h2 {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0 0 var(--space-6);
+    clip-path: none;
+  }
   .topic-detail {
     position: static;
     padding: 0;
   }
-  .topic-detail > .text-button {
+  .topic-detail > h2 {
+    margin: 0;
+    font: var(--weight-heading) var(--text-body-size)/var(--text-body-height) var(--interface-font);
+  }
+  .topic-detail > [data-back] {
     display: inline-flex;
     align-items: center;
-    margin-block-end: var(--space-4);
+    justify-self: start;
   }
-  .understanding:not([data-open]) .topic-row[aria-current]:not(:hover) {
+  .understanding:not([data-open]) .topic-row {
+    color: var(--ink);
+  }
+  .understanding:not([data-open]) .topic-row[aria-current] {
     background: none;
   }
 }

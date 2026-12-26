@@ -201,6 +201,7 @@ export const agentProjectActionSchema = z.discriminatedUnion("kind", [
     level: z.number().int().min(0).max(5).nullable(),
     reason: result.optional(),
   }),
+  z.object({ kind: z.literal("topic-remove"), topicId: identity }),
   z.object({
     kind: z.literal("aside-add"),
     asideId: identity,
@@ -655,6 +656,18 @@ export function applyAgentAction(
           check: null,
         };
       }),
+    };
+  }
+  if (action.kind === "topic-remove") {
+    if (project.tasks.some(({ topicIds }) => topicIds?.includes(action.topicId)))
+      throw Error("A task depends on this topic for its review. Reword the topic instead.");
+    const asides = project.asides.filter(({ targetId }) => targetId === action.topicId);
+    if (asides.some(({ messages }) => messages.some(({ author }) => author === "human")))
+      throw Error("The human has written on this topic. Reword it instead.");
+    return {
+      ...project,
+      topics: project.topics.filter(({ id }) => id !== action.topicId),
+      asides: project.asides.filter((aside) => !asides.includes(aside)),
     };
   }
   if (action.kind === "topic-set") {

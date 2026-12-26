@@ -11,7 +11,7 @@ export function act(action: HumanProjectAction): Promise<unknown> {
   return perform(action).catch((error) => workspace.fail(error));
 }
 
-export function Aside({ aside, prompt = "Reply" }: { aside: ProjectAside; prompt?: string }) {
+export function Aside({ aside }: { aside: ProjectAside }) {
   return (
     <aside className="project-aside" aria-label={aside.kind} data-resolved={aside.resolved || undefined}>
       <header>
@@ -36,7 +36,7 @@ export function Aside({ aside, prompt = "Reply" }: { aside: ProjectAside; prompt
       {!aside.resolved && (
         <MessageComposer
           draftKey={`aside:${aside.id}`}
-          label={prompt}
+          label="Reply"
           action="Send"
           onSend={(text) => perform({ kind: "aside-reply", id: aside.id, text })}
         />

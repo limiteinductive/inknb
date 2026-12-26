@@ -631,6 +631,9 @@ export const toolSchemas = {
       reason: z.string().min(1).max(320).optional(),
     })
     .strict(),
+  project_topic_remove: z
+    .object({ spaceId: z.string().uuid(), topicId: z.string().uuid() })
+    .strict(),
   project_aside_add: z
     .object({
       spaceId: z.string().uuid(),
@@ -781,9 +784,11 @@ export const toolDescriptions = {
   project_aside_close:
     "Close an aside you opened once it is settled or no longer matters. You can also close the human's note on a topic after you have answered it or set the level it settles.",
   project_topic_set:
-    "Create a topic or set the human's level of understanding for it. Set a level only after checking it with the human. null means not checked, 0 unaware, 1 heard of it, 2 can follow, 3 with help, 4 independently, 5 handles edge cases and breaks. A new level needs a reason, which the human reads beside it: one sentence, addressed to them, saying what they showed and what is still missing. Reuse topicId to update a topic.",
+    "Create or reword a topic, or set the human's level of understanding for it. Set a level only after checking it with the human. null means not checked, 0 unaware, 1 heard of it, 2 can follow, 3 with help, 4 independently, 5 handles edge cases and breaks. A new level needs a reason, which the human reads beside it: one sentence, addressed to them, saying what they showed and what is still missing. Reuse topicId to update a topic.",
+  project_topic_remove:
+    "Remove a topic that turned out not to matter, along with your asides on it. Fails when the human has written there or a task names the topic, so reword it with project_topic_set instead.",
   project_aside_add:
-    "Leave an aside beside a task or topic without changing it. Use problem to point out an issue, question to make the human think, or source to point to evidence. The human answers a question on a topic beside its level, on the Understanding page, and an unanswered one does not nag them. Never supply replacement wording for the human's tasks or text to accept. targetId names a task or topic from project_read. Each item holds one open aside from agents at a time. Reuse asideId for retries.",
+    "Leave an aside beside a task or topic without changing it. Use problem to point out an issue, question to make the human think, or source to point to evidence. The human answers a question on a topic beside its level, on the Understanding page, and an unanswered one does not nag them. End it with one short question, which the page sets large, after at most one sentence of setup. Never supply replacement wording for the human's tasks or text to accept. targetId names a task or topic from project_read. Each item holds one open aside from agents at a time. Reuse asideId for retries.",
   project_aside_reply:
     "Reply in a workspace aside after reading the human's message with project_read. Reuse messageId for retries. The agent that opened an aside can close it with project_aside_close.",
   space_open:

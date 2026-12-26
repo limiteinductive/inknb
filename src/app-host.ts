@@ -933,6 +933,7 @@ class AppHost {
           ...source,
           kind: {
             project_topic_set: "topic-set",
+            project_topic_remove: "topic-remove",
             project_aside_add: "aside-add",
             project_aside_reply: "aside-answer",
             project_task_start: "task-start",
