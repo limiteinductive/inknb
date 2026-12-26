@@ -80,7 +80,8 @@ def main():
             message = (
                 f"Workspace update: {', '.join(entry['reasons'])}. "
                 f"Read project_read for space {arguments.space}. "
-                "Answer the human with project_chat_reply. Follow your brief if you have one."
+                "Answer the human with project_chat_reply. "
+                "If you are the coordinator, follow your inknb-coordinator skill."
             )
             sent = subprocess.run([arguments.t3, "thread", "send", "--", thread, message])
             if sent.returncode and entry["failures"] < 4:

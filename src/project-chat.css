@@ -51,7 +51,7 @@
 .chat-conversation article {
   font: var(--text-heading-size)/22px var(--interface-font);
 }
-.chat-conversation article[data-author="human"] > p {
+.chat-conversation article[data-author="human"] p {
   white-space: pre-wrap;
 }
 .chat-conversation .chat-question {
@@ -78,11 +78,6 @@
   align-self: flex-end;
   justify-items: end;
   max-width: 85%;
-}
-.chat-conversation article[data-author="human"] > p {
-  padding: var(--space-2) var(--space-3);
-  background: var(--human-message-surface);
-  border-radius: var(--radius-card);
 }
 .chat-composer {
   position: sticky;

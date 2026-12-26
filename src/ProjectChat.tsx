@@ -5,6 +5,8 @@ import { awaitsHuman } from "./project";
 import type { Project } from "./project";
 import { Composer } from "./ProjectTasks";
 import { perform } from "./ProjectAside";
+import { CommentList, CommentableText } from "./ChatComments";
+import type { CommentDraft } from "./ChatComments";
 import { AgentPicker, ProviderMark, agentTitle } from "./ProjectAgents";
 import { formatMoment } from "./dates";
 import { renderMarkdown } from "./markdown";
@@ -14,6 +16,8 @@ import "./project-chat.css";
 
 const recentMessages = 30;
 const firstItems = 6;
+const noDrafts: CommentDraft[] = [];
+const savedDrafts = new Map<string, CommentDraft[]>();
 
 function waitingItems({ tasks, topics, asides }: Project) {
   const asking = new Set(asides.filter(awaitsHuman).map(({ targetId }) => targetId));
@@ -56,7 +60,16 @@ function AgentText({ text }: { text: string }) {
   );
 }
 
-export default function ProjectChat({ project }: { project: Project }) {
+export default function ProjectChat({ project, spaceId }: { project: Project; spaceId: string }) {
+  const [drafts, setDrafts] = useState(savedDrafts.get(spaceId) ?? noDrafts);
+  const saveDrafts = (next: CommentDraft[]) => {
+    savedDrafts.set(spaceId, next);
+    setDrafts(next);
+  };
+  const draftsByMessage = useMemo(
+    () => new Map(project.chat.map(({ id }) => [id, drafts.filter((draft) => draft.messageId === id)])),
+    [drafts, project.chat],
+  );
   const [allMessages, setAllMessages] = useState(false);
   const [allItems, setAllItems] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -118,26 +131,50 @@ export default function ProjectChat({ project }: { project: Project }) {
             <article
               key={message.id}
               data-author={message.author}
-              title={formatMoment(message.createdAt)}
+              title={
+                message.author === "human" ? formatMoment(message.createdAt) : undefined
+              }
             >
               {heading(index) && (
-                <small>
+                <small
+                  title={message.author === "agent" ? formatMoment(message.createdAt) : undefined}
+                >
                   {message.agentId && <ProviderMark agentId={message.agentId} />}
                   {heading(index)}
                 </small>
               )}
               {message.author === "agent" ? (
-                <AgentText text={message.text} />
+                <CommentableText
+                  messageId={message.id}
+                  drafts={draftsByMessage.get(message.id) ?? noDrafts}
+                  onComment={(draft) => {
+                    saveDrafts([...drafts, draft]);
+                    if (agents.some(({ id }) => id === message.agentId))
+                      setChosen(message.agentId);
+                  }}
+                >
+                  <AgentText text={message.text} />
+                  {message.question && <p className="chat-question">{message.question}</p>}
+                </CommentableText>
               ) : (
-                <p>{message.text}</p>
+                <div className="chat-message">
+                  {message.comments.length > 0 && <CommentList comments={message.comments} />}
+                  {message.text && <p>{message.text}</p>}
+                </div>
               )}
-              {message.question && <p className="chat-question">{message.question}</p>}
             </article>
           ))}
         </div>
         {chat.length === 0 && <h2>Start a conversation</h2>}
         <div className="chat-composer" ref={end}>
+          {drafts.length > 0 && (
+            <CommentList
+              comments={drafts}
+              onRemove={({ id }) => saveDrafts(drafts.filter((draft) => draft.id !== id))}
+            />
+          )}
           <Composer
+            ready={drafts.length > 0}
             label="Write a message"
             action="Send"
             recipient={
@@ -150,8 +187,9 @@ export default function ProjectChat({ project }: { project: Project }) {
                 kind: "chat-send",
                 id: crypto.randomUUID(),
                 text,
+                comments: drafts.map(({ messageId, quote, text }) => ({ messageId, quote, text })),
                 to: recipient?.id ?? null,
-              })
+              }).then(() => saveDrafts(noDrafts))
             }
           />
         </div>

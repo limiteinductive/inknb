@@ -71,12 +71,12 @@ function useProject() {
   const project = state.spaceRegistry?.spaces.find(
     (space) => space.id === state.spaceId,
   )?.project;
-  return { project, page: state.projectPage, taskId: state.projectTaskId, open: state.activeId === null };
+  return { project, spaceId: state.spaceId, page: state.projectPage, taskId: state.projectTaskId, open: state.activeId === null };
 }
 
 export default function ProjectPage() {
-  const { project, page, taskId } = useProject();
-  if (!project) return null;
+  const { project, spaceId, page, taskId } = useProject();
+  if (!project || !spaceId) return null;
   return (
     <main
       className="project-page"
@@ -86,7 +86,7 @@ export default function ProjectPage() {
     >
       <div className="project-content" data-page={page}>
         {page === "chat" ? (
-          <ProjectChat project={project} />
+          <ProjectChat key={spaceId} spaceId={spaceId} project={project} />
         ) : page === "tasks" ? (
           <ProjectTasks project={project} taskId={taskId} />
         ) : (

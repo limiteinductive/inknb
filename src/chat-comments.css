@@ -1,0 +1,95 @@
+.chat-commentable {
+  position: relative;
+  min-width: 0;
+}
+.chat-comment-source {
+  display: grid;
+  gap: var(--space-2);
+}
+.chat-comment-open {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-small-height);
+  padding: 0 var(--space-2);
+  color: var(--ink);
+  font: var(--text-body-size)/var(--text-body-height) var(--interface-font);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  box-shadow: var(--elevation-card);
+  transform: translateY(calc(-100% - 6px));
+}
+.chat-comment-open:hover {
+  background: linear-gradient(var(--hover), var(--hover)), var(--surface);
+}
+.chat-comment-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.chat-comment-field {
+  position: absolute;
+  z-index: 3;
+  width: min(320px, 100%);
+  margin-block-start: 6px;
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-card);
+}
+.chat-comment-field > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+.chat-comments {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  font: var(--text-heading-size)/22px var(--interface-font);
+}
+.chat-comments li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.chat-comments li > div {
+  min-width: 0;
+}
+.chat-comments blockquote {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font: var(--text-body-size)/var(--text-body-height) var(--interface-font);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.chat-comments p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.chat-composer > .chat-comments {
+  max-height: 30vh;
+  padding-block-end: var(--space-3);
+  overflow-y: auto;
+}
+.chat-conversation article[data-author="human"] > .chat-message {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--human-message-surface);
+  border-radius: var(--radius-card);
+}
+::highlight(inknb-chat-comment) {
+  color: var(--ink);
+  background: var(--passage-highlight);
+}

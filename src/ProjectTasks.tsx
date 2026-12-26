@@ -434,6 +434,7 @@ export function Composer({
   autoFocus,
   detail,
   recipient,
+  ready = false,
   onSend,
   onCancel,
 }: {
@@ -442,13 +443,14 @@ export function Composer({
   autoFocus?: boolean;
   detail?: string;
   recipient?: ReactNode;
+  ready?: boolean;
   onSend: (text: string) => Promise<unknown>;
   onCancel?: () => void;
 }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const send = () => {
-    if (!text.trim() || sending) return;
+    if ((!text.trim() && !ready) || sending) return;
     setSending(true);
     void onSend(text.trim())
       .then(() => setText(""))
@@ -492,7 +494,7 @@ export function Composer({
             {action}
           </Button>
         ) : (
-          <Button className="task-send" aria-label={action} isDisabled={!text.trim() || sending} onPress={send}>
+          <Button className="task-send" aria-label={action} isDisabled={(!text.trim() && !ready) || sending} onPress={send}>
             <ArrowUp size={16} aria-hidden="true" />
           </Button>
         )}

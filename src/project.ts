@@ -75,11 +75,17 @@ export const projectAgentSchema = z.object({
   name: z.string().trim().min(1).max(40),
   role: z.string().trim().max(60).default(""),
 });
+const chatCommentSchema = z.object({
+  messageId: identity,
+  quote: z.string().trim().min(1).max(2000),
+  text,
+});
 export const chatMessageSchema = z.object({
   id: identity,
   author: z.enum(["human", "agent"]),
   agentId: z.string().nullable().default(null),
-  text,
+  text: z.string().trim().max(4000),
+  comments: z.array(chatCommentSchema).default([]),
   question: text.nullable().default(null),
   to: z.string().nullable().default(null),
   createdAt: z.string(),
@@ -115,7 +121,13 @@ export const humanProjectActionSchema = z.discriminatedUnion("kind", [
       .partial()
       .strict(),
   }),
-  z.object({ kind: z.literal("chat-send"), id: identity, text, to: z.string().nullable() }),
+  z.object({
+    kind: z.literal("chat-send"),
+    id: identity,
+    text: z.string().trim().max(4000),
+    comments: z.array(chatCommentSchema).max(50).default([]),
+    to: z.string().nullable(),
+  }),
   z.object({ kind: z.literal("task-done"), id: identity }),
   z.object({ kind: z.literal("task-reopen"), id: identity }),
   z.object({ kind: z.literal("task-send-back"), id: identity, text }),
@@ -184,6 +196,7 @@ export const agentProjectActionSchema = z.discriminatedUnion("kind", [
 export type Project = z.infer<typeof projectSchema>;
 export type ProjectTask = z.infer<typeof projectTaskSchema>;
 export type TaskEvent = z.infer<typeof taskEventSchema>;
+export type ChatComment = z.infer<typeof chatCommentSchema>;
 export type ProjectAgent = z.infer<typeof projectAgentSchema>;
 export type ProjectAside = z.infer<typeof projectAsideSchema>;
 export type HumanProjectAction = z.infer<typeof humanProjectActionSchema>;
@@ -274,6 +287,7 @@ export function applyHumanAction(
   action: HumanProjectAction,
 ): Project {
   if (action.kind === "chat-send") {
+    if (!action.text && !action.comments.length) throw Error("Write a message or a comment.");
     if (action.to && !project.agents.some(({ id }) => id === action.to))
       throw Error("This agent has left the workspace. Choose another one.");
     return {
@@ -285,6 +299,7 @@ export function applyHumanAction(
           author: "human",
           agentId: null,
           text: action.text,
+          comments: action.comments,
           question: null,
           to: action.to,
           createdAt: new Date().toISOString(),
@@ -475,6 +490,7 @@ export function applyAgentAction(
           author: "agent",
           agentId,
           text: action.text,
+          comments: [],
           question: action.question,
           to: null,
           createdAt: new Date().toISOString(),

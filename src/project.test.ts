@@ -292,11 +292,11 @@ test("keeps at most one unanswered message from the coordinator", () => {
   const say = (messageId: string, text: string) =>
     ({ kind: "chat-reply", messageId, text, question: null }) as const;
   const joined = applyAgentAction(empty, join("Neon"), "gemini:1");
-  let project = applyHumanAction(joined, { kind: "chat-send", id: soil, text: "Where are we?", to: null });
+  let project = applyHumanAction(joined, { kind: "chat-send", id: soil, text: "Where are we?", comments: [], to: null });
   project = applyAgentAction(project, say(bed, "Looking."), "gemini:1");
   project = applyAgentAction(project, say(seeds, "The bed is ready."), "gemini:1");
   expect(project.chat.map(({ text }) => text)).toEqual(["Where are we?", "The bed is ready."]);
-  project = applyHumanAction(project, { kind: "chat-send", id: harvest, text: "Good", to: null });
+  project = applyHumanAction(project, { kind: "chat-send", id: harvest, text: "Good", comments: [], to: null });
   expect(applyAgentAction(project, say(bed, "Sowing next."), "gemini:1").chat).toHaveLength(4);
 });
 
@@ -317,9 +317,18 @@ test("sends each message to one connected agent and keeps agents' messages apart
   project = applyAgentAction(project, { kind: "agent-leave" }, "codex:2");
   const later = applyAgentAction(project, reply(harvest, null), "gemini:1");
   expect(later.chat.map(({ agentId }) => agentId)).toEqual(["gemini:1"]);
-  const send = { kind: "chat-send", id: soil, text: "Hello" } as const;
+  const send = { kind: "chat-send" as const, id: soil, text: "Hello", comments: [] };
   expect(() => applyHumanAction(project, { ...send, to: "codex:2" })).toThrow();
   project = applyHumanAction(project, { ...send, to: "gemini:1" });
   expect(project.chat.at(-1)?.to).toBe("gemini:1");
   expect(awaitsAnswer(project)).toBe(false);
+});
+
+test("sends comments on passages with or without a message", () => {
+  const comment = { messageId: bed, quote: "18 cm", text: "Is that enough?" };
+  const send = { kind: "chat-send" as const, id: soil, text: "", comments: [], to: null };
+  expect(() => applyHumanAction(empty, send)).toThrow("Write a message");
+  const project = applyHumanAction(empty, { ...send, comments: [comment] });
+  expect(project.chat[0].comments).toEqual([comment]);
+  expect(projectSchema.parse(project)).toEqual(project);
 });
