@@ -10,6 +10,7 @@ import { currentSuggestions, nonOverlappingSuggestions } from "./suggestions";
 import { resolvableAsides } from "./aside-state";
 import type { WindowDocument } from "./window-document";
 import { z } from "zod";
+import { boundaryTitle } from "./project";
 import { documentSearchMatchSchema, searchDocuments } from "./document-search";
 import type { DocumentSearchMatch } from "./document-search";
 import "./command-palette.css";
@@ -86,7 +87,7 @@ export default function CommandPalette({ session }: { session?: WindowDocument }
       const committed = z.array(documentSearchMatchSchema).parse(result);
       const local = searchDocuments([...workspace.sessions].map(([documentId, session]) => ({ documentId, title: workspace.documentTitle(documentId), text: session.getSnapshot().text })), query);
       const matches = new Map([...committed.filter(match => !workspace.sessions.has(match.documentId)), ...local].map(match => [match.documentId, match]));
-      setSearchMatches(workspace.getSnapshot().documents.flatMap(entry => matches.has(entry.id) ? [matches.get(entry.id)!] : []));
+      setSearchMatches(workspace.getSnapshot().documents.flatMap(entry => entry.title !== boundaryTitle && matches.has(entry.id) ? [matches.get(entry.id)!] : []));
     }).catch(error => { if (current) workspace.fail(error); });
     return () => { current = false; };
   }, [open, searching, query, searchVersion]);

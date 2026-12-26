@@ -102,11 +102,20 @@ const todoSchema = z.object({
   done: z.boolean().default(false),
 });
 const openTodos = 5;
+const lessonMessageSchema = z.object({
+  id: identity,
+  author: z.enum(["human", "agent"]),
+  agentId: z.string().nullable().default(null),
+  topicId: identity,
+  text,
+  createdAt: z.string(),
+});
 export const projectSchema = z.object({
   agents: z.array(projectAgentSchema).default([]),
   chat: z.array(chatMessageSchema).default([]),
   tasks: z.array(projectTaskSchema).default([]),
   topics: z.array(projectTopicSchema).default([]),
+  lesson: z.array(lessonMessageSchema).default([]),
   todos: z.array(todoSchema).default([]),
   asides: z.array(projectAsideSchema).default([]),
 });
@@ -141,6 +150,7 @@ export const humanProjectActionSchema = z.discriminatedUnion("kind", [
     comments: z.array(chatCommentSchema).max(50).default([]),
     to: z.string().nullable(),
   }),
+  z.object({ kind: z.literal("lesson-answer"), id: identity, topicId: identity, text }),
   z.object({ kind: z.literal("todo-done"), id: identity, done: z.boolean() }),
   z.object({ kind: z.literal("task-done"), id: identity }),
   z.object({ kind: z.literal("task-reopen"), id: identity }),
@@ -197,9 +207,15 @@ export const agentProjectActionSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("topic-set"),
     topicId: identity,
-    title: text,
+    title: z.string().trim().min(1).max(40),
     level: z.number().int().min(0).max(5).nullable(),
     reason: result.optional(),
+  }),
+  z.object({
+    kind: z.literal("lesson-ask"),
+    messageId: identity,
+    topicId: identity,
+    text: short,
   }),
   z.object({ kind: z.literal("topic-remove"), topicId: identity }),
   z.object({
@@ -237,15 +253,6 @@ function replace<Item extends { id: string }>(
 
 export function awaitsHuman(aside: ProjectAside): boolean {
   return !aside.resolved && aside.messages.at(-1)?.author === "agent";
-}
-
-export function needsReply(topicId: string, { asides }: Project): boolean {
-  return asides.some(
-    (aside) =>
-      aside.targetId === topicId &&
-      awaitsHuman(aside) &&
-      (aside.kind !== "question" || aside.messages.some(({ author }) => author === "human")),
-  );
 }
 
 export function awaitsAnswer(project: Project): boolean {
@@ -425,6 +432,23 @@ export function applyHumanAction(
       ),
     };
   }
+  if (action.kind === "lesson-answer") {
+    requireKnown([action.topicId], project.topics, "topic");
+    return {
+      ...project,
+      lesson: [
+        ...project.lesson,
+        {
+          id: action.id,
+          author: "human",
+          agentId: null,
+          topicId: action.topicId,
+          text: action.text,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    };
+  }
   if (action.kind === "todo-done")
     return {
       ...project,
@@ -511,9 +535,28 @@ export function applyAgentAction(
   }
   if (action.kind === "agent-leave")
     return { ...project, agents: project.agents.filter(({ id }) => id !== agentId) };
-  if (action.kind === "chat-reply" || action.kind === "todo-set" || action.kind === "todo-remove") {
+  if (["chat-reply", "todo-set", "todo-remove", "lesson-ask"].includes(action.kind)) {
     if (!agentId || !project.agents.some(({ id }) => id === agentId))
       throw Error("Join the workspace with project_agent_join before writing here.");
+  }
+  if (action.kind === "lesson-ask") {
+    requireKnown([action.topicId], project.topics, "topic");
+    if (project.lesson.some(({ id }) => id === action.messageId)) return project;
+    const unanswered = project.lesson.at(-1)?.author === "agent";
+    return {
+      ...project,
+      lesson: [
+        ...(unanswered ? project.lesson.slice(0, -1) : project.lesson),
+        {
+          id: action.messageId,
+          author: "agent",
+          agentId,
+          topicId: action.topicId,
+          text: action.text,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    };
   }
   if (action.kind === "todo-remove")
     return { ...project, todos: project.todos.filter(({ id }) => id !== action.todoId) };
@@ -599,9 +642,7 @@ export function applyAgentAction(
     return {
       ...project,
       asides: replace(project.asides, action.asideId, (aside) => {
-        const topicNote =
-          aside.kind === "note" && project.topics.some(({ id }) => id === aside.targetId);
-        if (!agentId || (!topicNote && aside.messages[0].agentId !== agentId))
+        if (!agentId || aside.messages[0].agentId !== agentId)
           throw Error("Only the agent that opened this aside can close it.");
         return { ...aside, resolved: true };
       }),
@@ -705,6 +746,11 @@ export function applyAgentAction(
       )
     )
       throw Error("targetId must name a task or topic in this workspace.");
+    if (
+      action.asideKind === "question" &&
+      project.topics.some(({ id }) => id === action.targetId)
+    )
+      throw Error("Ask about a topic in the lesson, with project_lesson_ask.");
     if (
       project.asides.some(
         (aside) =>

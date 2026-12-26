@@ -8,11 +8,12 @@ import threading
 import time
 from pathlib import Path
 
-URGENT = {"chat-send", "task-finish", "note-add", "aside-reply"}
+URGENT = {"chat-send", "task-finish", "note-add", "aside-reply", "lesson-answer"}
 SETTLED = {"todo-done", "task-add", "task-done", "task-send-back"}
 REASONS = {
     "chat-send": "the human wrote to you",
     "task-finish": "a result is ready to check",
+    "lesson-answer": "the human answered in the lesson",
     "todo-done": "the human changed their to-do list",
     "task-add": "the human added a task",
     "task-done": "the human marked a task done",
@@ -82,6 +83,7 @@ def main():
                 f"Workspace update: {', '.join(entry['reasons'])}. "
                 f"Read project_read for space {arguments.space}. "
                 "Answer the human where they wrote: a Chat message with project_chat_reply, "
+                "a lesson answer with project_lesson_ask, "
                 "a note or aside with project_aside_reply. "
                 "If you are the coordinator, follow your inknb-coordinator skill."
             )

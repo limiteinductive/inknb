@@ -18,6 +18,7 @@ import {
   useDragAndDrop,
 } from "react-aria-components";
 import { ChevronRight, Command, FileText, Folder, Plus } from "lucide-react";
+import { boundaryTitle } from "./project";
 import { workspace } from "./window-workspace";
 import DocumentNavigation from "./DocumentNavigation";
 import type { LibraryEntry, LibraryNode } from "./workspace";
@@ -153,12 +154,12 @@ export default function Library({
   );
   const draggedIds = useRef<string[]>([]);
   const resize = useRef<{ start: number; width: number } | null>(null);
-  const available = library.documents;
+  const available = library.documents.filter(({ title }) => title !== boundaryTitle);
   const documentCounts = new Map<string, number>();
   const parents = new Map(
     workspace.nodes.map((node) => [node.id, node.parentId]),
   );
-  for (const entry of library.documents) {
+  for (const entry of available) {
     let parent = entry.parentId;
     while (parent) {
       documentCounts.set(parent, (documentCounts.get(parent) ?? 0) + 1);

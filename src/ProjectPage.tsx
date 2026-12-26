@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Button } from "react-aria-components";
 import { BookOpenCheck, ListChecks, MessageCircle } from "lucide-react";
-import { awaitsAnswer, awaitsHuman, needsReply } from "./project";
+import { awaitsAnswer, awaitsHuman } from "./project";
 import ProjectChat from "./ProjectChat";
 import ProjectTasks from "./ProjectTasks";
 import ProjectUnderstanding from "./ProjectUnderstanding";
@@ -51,17 +51,17 @@ export function ProjectLinks({ onNavigate }: { onNavigate?: () => void }) {
         { page: "understanding", label: "Understanding", icon: BookOpenCheck },
       ] as const).map(({ page, label, icon: Icon }) => {
         const selected = open && current === page;
+        const items = project?.[page === "tasks" ? "tasks" : "topics"] ?? [];
         const waiting = !project
           ? 0
           : page === "chat"
             ? Number(awaitsAnswer(project)) + project.todos.filter(({ done }) => !done).length
-            : page === "understanding"
-              ? project.topics.filter(({ id }) => needsReply(id, project)).length
-              : project.tasks.filter(({ status }) => status === "review").length +
-                project.asides.filter(
-                  (aside) =>
-                    awaitsHuman(aside) && project.tasks.some(({ id }) => id === aside.targetId),
-                ).length;
+            : (page === "tasks"
+                ? project.tasks.filter(({ status }) => status === "review").length
+                : 0) +
+              project.asides.filter(
+                (aside) => awaitsHuman(aside) && items.some(({ id }) => id === aside.targetId),
+              ).length;
         return (
           <Button
             key={page}

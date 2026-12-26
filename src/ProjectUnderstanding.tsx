@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Button } from "react-aria-components";
 import { ArrowLeft } from "lucide-react";
-import { needsReply } from "./project";
-import type { Project, ProjectAside } from "./project";
+import { awaitsHuman } from "./project";
+import type { Project } from "./project";
 import { MessageComposer } from "./MessageComposer";
-import { act, Aside, perform } from "./ProjectAside";
+import { Aside, perform } from "./ProjectAside";
 import { workspace } from "./window-workspace";
 import "./project-understanding.css";
 
@@ -18,7 +18,8 @@ const levels = [
   "Can do alone",
   "Knows edge cases",
 ];
-
+const requests = ["Easier", "Harder", "Just tell me"];
+const recentMessages = 3;
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 
 function splitQuestion(text: string): { setup: string; question: string } {
@@ -27,30 +28,40 @@ function splitQuestion(text: string): { setup: string; question: string } {
   return { setup: text.slice(0, last.index).trim(), question: last.segment.trim() };
 }
 
-function Level({ level }: { level: number }) {
-  const name = levels[level];
+function answer(topicId: string, text: string): Promise<unknown> {
+  return perform({ kind: "lesson-answer", id: crypto.randomUUID(), topicId, text });
+}
+
+function Level({ level }: { level: number | null }) {
+  const name = level === null ? "Not checked" : levels[level];
   return (
     <span className="topic-level" role="img" aria-label={name} title={name}>
       {[1, 2, 3, 4, 5].map((step) => (
-        <i key={step} data-reached={step <= level || undefined} />
+        <i key={step} data-reached={step <= (level ?? 0) || undefined} />
       ))}
     </span>
   );
 }
 
-function OpenQuestion({ topic }: { topic: Topic }) {
-  return <p className="topic-question">What can you explain about {topic.title}?</p>;
-}
-
-function TopicThread({ aside, topic }: { aside: ProjectAside; topic: Topic }) {
-  const { id, kind, messages } = aside;
-  const current = messages.filter(({ author }) => author === "agent").at(-1);
-  const answered = messages.some(({ author }) => author === "human");
+function Lesson({ lesson }: Pick<Project, "lesson">) {
+  const [all, setAll] = useState(false);
+  const last = lesson.at(-1);
+  if (!last)
+    return (
+      <p className="project-hint">
+        Your coordinator will ask a few questions here, one at a time, to see what you already know.
+      </p>
+    );
+  const asked = last.author === "agent";
   return (
-    <div className="topic-thread">
-      {!current && <OpenQuestion topic={topic} />}
-      {messages.map((message) => {
-        if (message !== current)
+    <section className="lesson" aria-label="Lesson">
+      {lesson.length > recentMessages && !all && (
+        <Button className="text-button" onPress={() => setAll(true)}>
+          Show earlier messages
+        </Button>
+      )}
+      {(all ? lesson : lesson.slice(-recentMessages)).map((message) => {
+        if (message !== last || !asked)
           return (
             <p key={message.id} data-author={message.author}>
               {message.text}
@@ -58,116 +69,108 @@ function TopicThread({ aside, topic }: { aside: ProjectAside; topic: Topic }) {
           );
         const { setup, question } = splitQuestion(message.text);
         return (
-          <div key={message.id}>
+          <div key={message.id} aria-live="polite">
             {setup && <p>{setup}</p>}
-            {question && <p className="topic-question">{question}</p>}
+            {question && <h2>{question}</h2>}
           </div>
         );
       })}
       <MessageComposer
-        draftKey={`aside:${id}`}
-        label={
-          messages.at(-1)?.author === "human" ? "Add to your answer" : "Answer in your own words"
-        }
+        draftKey={`lesson:${last.topicId}`}
+        label={asked ? "Answer in your own words" : "Add to your answer"}
         action="Send"
-        onSend={(text) => perform({ kind: "aside-reply", id, text })}
+        onSend={(text) => answer(last.topicId, text)}
       />
-      <Button
-        className="text-button"
-        data-inknb-control={`project.resolve:${id}`}
-        onPress={() => void act({ kind: "aside-resolve", id })}
-      >
-        {kind === "question" && !answered ? "Skip question" : "Resolve"}
-      </Button>
-    </div>
+      <div className="lesson-requests">
+        {asked
+          ? requests.map((request) => (
+              <Button
+                key={request}
+                className="text-button"
+                onPress={() =>
+                  void answer(last.topicId, request).catch((error) => workspace.fail(error))
+                }
+              >
+                {request}
+              </Button>
+            ))
+          : "Waiting for the next question"}
+      </div>
+    </section>
   );
 }
 
 function TopicDetail({ topic, asides }: { topic: Topic } & Pick<Project, "asides">) {
-  const open = asides.filter((aside) => aside.targetId === topic.id && !aside.resolved);
-  const threads = open.filter(({ kind }) => kind === "question" || kind === "note");
-  const remarks = open.filter((aside) => !threads.includes(aside));
   return (
-    <section className="topic-detail" aria-labelledby="topic-heading">
-      <Button className="text-button" data-back onPress={() => workspace.showProject("understanding")}>
+    <section className="lesson" aria-labelledby="topic-heading">
+      <Button className="text-button" onPress={() => workspace.showProject("understanding")}>
         <ArrowLeft size={14} aria-hidden="true" />
-        Understanding
+        Back to the lesson
       </Button>
-      <h2 id="topic-heading">{topic.title}</h2>
-      {threads.map((aside) => (
-        <TopicThread key={aside.id} aside={aside} topic={topic} />
-      ))}
-      {!threads.length && (
-        <div className="topic-thread" key={topic.id}>
-          <OpenQuestion topic={topic} />
-          <MessageComposer
-            draftKey={`topic:${topic.id}`}
-            label="Answer in your own words"
-            action="Send"
-            onSend={(text) =>
-              perform({ kind: "note-add", id: crypto.randomUUID(), targetId: topic.id, text })
-            }
-          />
-        </div>
-      )}
-      {topic.level !== null && (
-        <div className="topic-standing">
-          <strong>{levels[topic.level]}</strong>
-          {topic.reason && <p>{topic.reason}</p>}
-        </div>
-      )}
-      {remarks.map((aside) => (
-        <Aside key={aside.id} aside={aside} />
-      ))}
+      <div>
+        <p>{topic.level === null ? "Not checked" : levels[topic.level]}</p>
+        <h2 id="topic-heading">{topic.title}</h2>
+      </div>
+      {topic.reason && <p>{topic.reason}</p>}
+      <Button
+        className="task-button"
+        onPress={() =>
+          void answer(topic.id, `Let's work on ${topic.title}.`)
+            .then(() => workspace.showProject("understanding"))
+            .catch((error) => workspace.fail(error))
+        }
+      >
+        Work on this
+      </Button>
+      {asides
+        .filter((aside) => aside.targetId === topic.id && !aside.resolved)
+        .map((aside) => (
+          <Aside key={aside.id} aside={aside} />
+        ))}
     </section>
   );
 }
 
 export default function ProjectUnderstanding({
-  project,
+  project: { topics, asides, lesson },
   topicId,
 }: {
   project: Project;
   topicId: string | null;
 }) {
-  const { topics, asides } = project;
-  const [first] = useState(
-    () => topics.find((topic) => needsReply(topic.id, project))?.id ?? null,
-  );
-  const selected = topics.find(({ id }) => id === (topicId ?? first)) ?? topics[0];
-  return (
-    <div className="understanding" data-open={topicId ? true : undefined}>
-      <h1 id="project-heading">Understanding</h1>
-      {selected ? (
-        <>
-          <ul aria-label="Topics">
-            {topics.map((topic) => {
-              const waiting = needsReply(topic.id, project);
-              return (
-                <li key={topic.id}>
-                  <Button
-                    className="topic-row"
-                    aria-current={topic === selected ? "true" : undefined}
-                    data-inknb-control={`project.topic:${topic.id}`}
-                    onPress={() => workspace.showProject("understanding", topic.id)}
-                  >
-                    <span>{topic.title}</span>
-                    {waiting && (
-                      <i className="topic-waiting" role="img" aria-label="Needs your reply" />
-                    )}
-                    {topic.level !== null && <Level level={topic.level} />}
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
-          <TopicDetail topic={selected} asides={asides} />
-        </>
-      ) : (
+  const chosen = topics.find(({ id }) => id === topicId);
+  const current = chosen?.id ?? lesson.at(-1)?.topicId;
+  if (!topics.length)
+    return (
+      <>
+        <h1 id="project-heading">Understanding</h1>
         <p className="project-hint">
-          Your agents add topics here and record how well you understand each one.
+          Your coordinator maps what this project needs you to understand, then asks you about it here.
         </p>
-      )}
+      </>
+    );
+  return (
+    <div className="understanding">
+      <h1 id="project-heading">Understanding</h1>
+      <ul aria-label="Topics">
+        {topics.map((topic) => (
+          <li key={topic.id}>
+            <Button
+              className="topic-row"
+              aria-current={topic.id === current ? "true" : undefined}
+              data-inknb-control={`project.topic:${topic.id}`}
+              onPress={() => workspace.showProject("understanding", topic.id)}
+            >
+              <span>{topic.title}</span>
+              {asides.some((aside) => aside.targetId === topic.id && awaitsHuman(aside)) && (
+                <i className="topic-waiting" role="img" aria-label="Needs your reply" />
+              )}
+              <Level level={topic.level} />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {chosen ? <TopicDetail topic={chosen} asides={asides} /> : <Lesson lesson={lesson} />}
     </div>
   );
 }

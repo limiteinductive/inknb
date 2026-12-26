@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "react-aria-components";
 import { BookOpenCheck, ListChecks } from "lucide-react";
-import { awaitsHuman, needsReply } from "./project";
+import { awaitsHuman } from "./project";
 import type { Project } from "./project";
 import { MessageComposer } from "./MessageComposer";
 import { act, perform } from "./ProjectAside";
@@ -35,7 +35,7 @@ function waitingItems(project: Project) {
         open: () => workspace.showProject("tasks", id),
       })),
     ...topics
-      .filter(({ id }) => needsReply(id, project))
+      .filter(({ id }) => asking.has(id))
       .map(({ id, title }) => ({
         id,
         title,

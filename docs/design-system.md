@@ -127,7 +127,7 @@ Chat, task notes, send-back reasons, and aside replies share one message compose
 
 ## Understanding
 
-The open question is the largest text on the page. Its setup sits above it at reading size, and the composer below. The reason for the current level comes last. The topic list stays muted beside it. In a narrow window they become two pages with a link back. An unchecked topic shows no bar, because an empty bar means Unaware. The topic names the level in words. A dot marks a topic where an agent replied to the human.
+The page pairs a skill map with one lesson. The map lists each topic with a five-step level bar, and highlights the topic of the current question. The current question is the largest text on the page, with its lead-in above at reading size and the composer below. Earlier exchanges stay above in muted text. Easier, Harder, and Just tell me send those words as an answer. Choosing a topic shows its level, the reason, and a control to work on it next. In a narrow window the lesson comes first and the map follows.
 
 ## Reading agent messages
 

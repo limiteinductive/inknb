@@ -4,7 +4,6 @@ import {
   applyAgentAction,
   applyHumanAction,
   awaitsAnswer,
-  needsReply,
   openBlockers,
   projectSchema,
   unreviewedSources,
@@ -346,7 +345,7 @@ test("lets agents link only to tasks and topics that exist", () => {
   expect(() => applyAgentAction(project, wordy, "gemini:1")).toThrow("400 characters");
 });
 
-test("explains each level and lets topic questions wait", () => {
+test("explains each level", () => {
   const level = { kind: "topic-set", topicId: soil, title: "Soil", level: 2 } as const;
   const reason = "You named the layers, but not why drainage matters.";
   expect(() => applyAgentAction(garden(), level, "tutor")).toThrow("Give the reason");
@@ -354,32 +353,26 @@ test("explains each level and lets topic questions wait", () => {
   project = applyAgentAction(project, { ...level, title: "Soil health" }, "tutor");
   expect(project.topics[0]).toEqual({ id: soil, title: "Soil health", level: 2, reason });
   expect(() => applyAgentAction(project, { ...level, level: 3 }, "tutor")).toThrow("Give the reason");
-  const asideId = crypto.randomUUID();
-  project = applyAgentAction(
-    project,
-    { kind: "aside-add", asideId, targetId: soil, asideKind: "question", text: "Why drain?" },
-    "tutor",
-  );
-  expect(needsReply(soil, project)).toBe(false);
-  project = applyHumanAction(project, { kind: "aside-reply", id: asideId, text: "Roots need air." });
-  project = applyAgentAction(
-    project,
-    { kind: "aside-answer", asideId, messageId: crypto.randomUUID(), text: "And in clay?" },
-    "tutor",
-  );
-  expect(needsReply(soil, project)).toBe(true);
 });
 
-test("lets agents close the human's notes on topics only", () => {
-  const [topicNote, taskNote] = [crypto.randomUUID(), crypto.randomUUID()];
-  let project = garden();
-  for (const [id, targetId] of [[topicNote, soil], [taskNote, bed]])
-    project = applyHumanAction(project, { kind: "note-add", id, targetId, text: "Soil holds water." });
-  project = applyAgentAction(project, { kind: "aside-close", asideId: topicNote }, "tutor");
-  expect(project.asides[0].resolved).toBe(true);
+test("teaches in one conversation with one open question", () => {
+  const ask = (messageId: string, text: string) =>
+    ({ kind: "lesson-ask", messageId, topicId: soil, text }) as const;
+  const [first, second, third] = [1, 2, 3].map(() => crypto.randomUUID());
+  let project = applyAgentAction(garden(), { kind: "agent-join", name: "Neon", role: "" }, "gemini:1");
+  expect(() => applyAgentAction(project, ask(first, "Why drain?"), "gemini:2")).toThrow("Join the workspace");
+  project = applyAgentAction(project, ask(first, "Why drain?"), "gemini:1");
+  project = applyAgentAction(project, ask(second, "What does drainage do?"), "gemini:1");
+  project = applyHumanAction(project, { kind: "lesson-answer", id: crypto.randomUUID(), topicId: soil, text: "Roots need air." });
+  project = applyAgentAction(project, ask(third, "And in clay?"), "gemini:1");
+  expect(project.lesson.map(({ text }) => text)).toEqual(["What does drainage do?", "Roots need air.", "And in clay?"]);
   expect(() =>
-    applyAgentAction(project, { kind: "aside-close", asideId: taskNote }, "tutor"),
-  ).toThrow("Only the agent");
+    applyAgentAction(
+      project,
+      { kind: "aside-add", asideId: crypto.randomUUID(), targetId: soil, asideKind: "question", text: "Why?" },
+      "gemini:1",
+    ),
+  ).toThrow("project_lesson_ask");
 });
 
 test("keeps a short to-do list that only the human checks off", () => {

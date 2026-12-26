@@ -626,9 +626,17 @@ export const toolSchemas = {
     .object({
       spaceId: z.string().uuid(),
       topicId: z.string().uuid(),
-      title: z.string().min(1).max(4000),
+      title: z.string().min(1).max(40),
       level: z.number().int().min(0).max(5).nullable(),
       reason: z.string().min(1).max(320).optional(),
+    })
+    .strict(),
+  project_lesson_ask: z
+    .object({
+      spaceId: z.string().uuid(),
+      messageId: z.string().uuid(),
+      topicId: z.string().uuid(),
+      text: z.string().min(1).max(600),
     })
     .strict(),
   project_topic_remove: z
@@ -782,13 +790,15 @@ export const toolDescriptions = {
   project_todo_remove:
     "Remove a to-do from the human's list once the workspace shows it is done, the human checked it off, or it no longer matters.",
   project_aside_close:
-    "Close an aside you opened once it is settled or no longer matters. You can also close the human's note on a topic after you have answered it or set the level it settles.",
+    "Close an aside you opened once it is settled or no longer matters.",
   project_topic_set:
-    "Create or reword a topic, or set the human's level of understanding for it. Set a level only after checking it with the human. null means not checked, 0 unaware, 1 heard of it, 2 can follow, 3 with help, 4 independently, 5 handles edge cases and breaks. A new level needs a reason, which the human reads beside it: one sentence, addressed to them, saying what they showed and what is still missing. Reuse topicId to update a topic.",
+    "Create or reword a topic on the human's skill map. title is a short name of two to four words. You can also set the human's level of understanding for it. Set a level only after checking it with the human. null means not checked, 0 unaware, 1 heard of it, 2 can follow, 3 with help, 4 independently, 5 handles edge cases and breaks. A new level needs a reason, which the human reads beside it: one sentence, addressed to them, saying what they showed and what is still missing. Reuse topicId to update a topic.",
+  project_lesson_ask:
+    "Continue the lesson on the Understanding page, a single conversation across all topics. Requires project_agent_join. text responds to the human's last answer if there is one, in at most two short sentences, and ends with exactly one question. The page sets that question large. topicId is the topic it tests, which the page marks as the current focus. lesson in project_read holds the conversation. Ask once, then wait: a new message replaces your unanswered one. Use a new messageId each time and reuse it for retries.",
   project_topic_remove:
     "Remove a topic that turned out not to matter, along with your asides on it. Fails when the human has written there or a task names the topic, so reword it with project_topic_set instead.",
   project_aside_add:
-    "Leave an aside beside a task or topic without changing it. Use problem to point out an issue, question to make the human think, or source to point to evidence. The human answers a question on a topic beside its level, on the Understanding page, and an unanswered one does not nag them. End it with one short question, which the page sets large, after at most one sentence of setup. Never supply replacement wording for the human's tasks or text to accept. targetId names a task or topic from project_read. Each item holds one open aside from agents at a time. Reuse asideId for retries.",
+    "Leave an aside beside a task or topic without changing it. Use problem to point out an issue, question to make the human think, or source to point to evidence. On a topic, use problem or source. Questions about topics belong in project_lesson_ask. Never supply replacement wording for the human's tasks or text to accept. targetId names a task or topic from project_read. Each item holds one open aside from agents at a time. Reuse asideId for retries.",
   project_aside_reply:
     "Reply in a workspace aside after reading the human's message with project_read. Reuse messageId for retries. The agent that opened an aside can close it with project_aside_close.",
   space_open:
