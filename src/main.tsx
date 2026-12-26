@@ -16,7 +16,6 @@ import {
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import { createRoot } from "react-dom/client";
 import {
-  Button,
   Dialog,
   Modal,
   ModalOverlay,
@@ -29,6 +28,7 @@ import DocumentHistory from "./DocumentHistory";
 import { NativeEditor } from "./native-editor";
 import { SessionContext, useDocumentSession, useSessionSelector, sameFields } from "./use-session";
 import { appHost } from "./app-host";
+import ProjectPage from "./ProjectPage";
 import { compactLibraryWidth, workspace } from "./window-workspace";
 import Library from "./Library";
 import DocumentOutline from "./DocumentOutline";
@@ -344,17 +344,7 @@ function App() {
         <DecisionsPanel open={library.commandSurface === "decisions"} onOpenChange={open => workspace.update({ commandSurface: open ? "decisions" : null })} />
         <ActivityCenter />
         {!library.activeId && (
-          <div className="app">
-            <div className="startup-state">
-              <p>This space has no documents.</p>
-              <Button
-                className="text-button"
-                onPress={() => void workspace.newDocument()}
-              >
-                New document
-              </Button>
-            </div>
-          </div>
+          <ProjectPage />
         )}
         {[...workspace.sessions]
           .filter(([identity]) =>

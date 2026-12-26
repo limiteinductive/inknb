@@ -1,5 +1,7 @@
 import { shortcutTooltip } from "./shortcuts";
 import SpaceMenu from "./SpaceMenu";
+import { ProjectLink } from "./ProjectPage";
+import Pomodoro from "./Pomodoro";
 import { ActivityButton } from "./ActivityCenter";
 import IconButton from "./IconButton";
 import LibrarySelection from "./LibrarySelection";
@@ -483,6 +485,7 @@ export default function Library({
                 <Plus size={13} />
               </Button>
           </div>
+          <ProjectLink onNavigate={onNavigate} />
           <div className="library-document-list">
             <LibrarySelection />
             <Tree
@@ -519,6 +522,7 @@ export default function Library({
           )}
         </section>
       </div>
+      <Pomodoro />
     </aside>
   );
 }

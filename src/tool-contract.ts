@@ -554,6 +554,32 @@ export const toolSchemas = {
       title: z.string().min(1),
     })
     .strict(),
+  project_read: z.object({ spaceId: z.string().uuid() }).strict(),
+  project_topic_set: z
+    .object({
+      spaceId: z.string().uuid(),
+      topicId: z.string().uuid(),
+      title: z.string().min(1).max(4000),
+      level: z.number().int().min(0).max(5).nullable(),
+    })
+    .strict(),
+  project_aside_add: z
+    .object({
+      spaceId: z.string().uuid(),
+      asideId: z.string().uuid(),
+      targetId: z.string().uuid(),
+      kind: z.enum(["problem", "question", "source"]),
+      text: z.string().min(1).max(4000),
+    })
+    .strict(),
+  project_aside_reply: z
+    .object({
+      spaceId: z.string().uuid(),
+      asideId: z.string().uuid(),
+      messageId: z.string().uuid(),
+      text: z.string().min(1).max(4000),
+    })
+    .strict(),
   space_open: z
     .object({ newWindow: z.boolean().optional(), spaceId: z.string().uuid() })
     .strict(),
@@ -664,6 +690,14 @@ export const toolDescriptions = {
     "Create a Space from existing documents. Membership creates references. It does not copy source files or change folders.",
   space_update:
     "Replace a Space title, membership, and home document. Preserves document text, asides, History, and saved window drafts.",
+  project_read:
+    "Read a Space's workspace page: the human's tasks, topic levels, asides, and the shared pomodoro. Only the human writes, edits, or completes tasks. hours is the time the human plans to give a task, not time spent. due is their deadline. Read these before planning work, and again after a project.changed event.",
+  project_topic_set:
+    "Create a topic or set the human's level of understanding for it. Set a level only after checking it with the human. null means not checked, 0 unaware, 1 heard of it, 2 can follow, 3 with help, 4 independently, 5 handles edge cases and breaks. Reuse topicId to update a topic.",
+  project_aside_add:
+    "Leave an aside beside a task or topic without changing it. Use problem to point out an issue, question to make the human think, or source to point to evidence. Never supply replacement wording for the human's tasks or text to accept. targetId names a task or topic from project_read. Reuse asideId for retries.",
+  project_aside_reply:
+    "Reply in a workspace aside after reading the human's message with project_read. Reuse messageId for retries. Only the human resolves asides.",
   space_open:
     "Open or focus the saved window for a Space. Set newWindow to true for another independent window.",
   resources_read:

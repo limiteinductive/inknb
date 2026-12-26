@@ -9,6 +9,7 @@ import { bindingSchema, asideReferenceSchema } from "./domain";
 import { asideActionSchema } from "./aside-actions";
 import { documentViewSchema } from "./spaces";
 import { resourceActionSchema } from "./resources";
+import { humanProjectActionSchema } from "./project";
 
 export const hostRequestSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -38,6 +39,8 @@ export const hostRequestSchema = z.discriminatedUnion("kind", [
     patch: spaceWindowSchema.omit({ id: true, spaceId: true }).partial(),
   }),
   z.object({ kind: z.literal("spaces") }),
+  z.object({ kind: z.literal("project"), action: humanProjectActionSchema }),
+  z.object({ kind: z.literal("pomodoro"), running: z.boolean() }),
   z.object({ kind: z.literal("search"), query: z.string() }),
   z.object({ kind: z.literal("decision-answer"), documentId: z.string().uuid(), decisionId: z.string().uuid(), option: z.number().int().nonnegative().nullable(), text: z.string() }),
   z.object({ kind: z.literal("open-aside"), reference: asideReferenceSchema }),

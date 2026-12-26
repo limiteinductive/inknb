@@ -281,6 +281,7 @@ impl EventStore {
                 "preview.build",
                 "operation.failed",
                 "operation.recovered",
+                "project.changed",
             ]
             .contains(&event.kind.as_str())
             {

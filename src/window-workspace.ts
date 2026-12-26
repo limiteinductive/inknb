@@ -217,7 +217,7 @@ class WindowWorkspace implements DocumentHost {
               });
             }
           }
-          const desiredActiveId = this.state.ready && space.documentIds.includes(this.state.activeId ?? "")
+          const desiredActiveId = this.state.ready && (this.state.activeId === null || space.documentIds.includes(this.state.activeId))
             ? this.state.activeId
             : window.activeId;
           for (const [identity, session] of this.sessions)
@@ -244,7 +244,8 @@ class WindowWorkspace implements DocumentHost {
           });
           const activeId =
             this.state.ready &&
-            space.documentIds.includes(this.state.activeId ?? "")
+            (this.state.activeId === null ||
+              space.documentIds.includes(this.state.activeId))
               ? this.state.activeId
               : window.activeId;
           const layout = this.state.ready ? this.state : window;
@@ -478,7 +479,11 @@ class WindowWorkspace implements DocumentHost {
   async command(command: string): Promise<void> {
     if (command === "commands" || command === "project-search" || command === "agents" || command === "decisions" || command === "resources" || command === "history") {
       activity.update({ open: false });
-      this.update({ commandSurface: command });
+      const toggles = command === "commands" || command === "project-search";
+      this.update({
+        commandSurface:
+          toggles && this.state.commandSurface === command ? null : command,
+      });
       return;
     }
     const session = this.active;
@@ -652,6 +657,11 @@ class WindowWorkspace implements DocumentHost {
         activity: activity.getSnapshot(),
       };
     return result;
+  }
+  showProject(): void {
+    this.beforeNavigation();
+    this.update({ activeId: null });
+    void this.refresh().catch((error) => this.fail(error));
   }
   async activate(identity: string): Promise<void> {
     if (!this.state.documents.some((entry) => entry.id === identity))

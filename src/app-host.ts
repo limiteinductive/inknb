@@ -10,6 +10,12 @@ import { z } from "zod";
 import { DocumentLibrary } from "./workspace";
 import { parseAsideLink } from "./aside-reference";
 import type { AsideReference } from "./domain";
+import {
+  agentProjectActionSchema,
+  applyAgentAction,
+  applyHumanAction,
+} from "./project";
+import type { AgentProjectAction, HumanProjectAction } from "./project";
 import { Spaces, documentViewSchema, spacesSchema } from "./spaces";
 import type { SpaceWindow } from "./spaces";
 import { hostRequestSchema } from "./host-protocol";
@@ -285,6 +291,27 @@ class AppHost {
     await this.documents.persist();
   }
 
+  private async projectChanged(
+    spaceId: string,
+    actor: "human" | "agent",
+    action: HumanProjectAction | AgentProjectAction,
+  ): Promise<void> {
+    await this.persist();
+    await invoke("host_changed");
+    await invoke("publish_events", {
+      events: [
+        {
+          id: crypto.randomUUID(),
+          documentId: "00000000-0000-0000-0000-000000000000",
+          revision: 0,
+          kind: "project.changed",
+          occurredAt: new Date().toISOString(),
+          payload: { spaceId, actor, change: action.kind },
+        },
+      ],
+    });
+  }
+
   private async open(window: SpaceWindow): Promise<void> {
     await invoke("space_window_open", {
       identity: window.id,
@@ -483,7 +510,7 @@ class AppHost {
       return this.control("document_activate", { documentId: request.documentId });
     }
     if (request.kind === "snapshot")
-      return this.snapshot(windowId, request.versions, request.activeId ?? window.activeId, request.restoring, request.readers);
+      return this.snapshot(windowId, request.versions, request.restoring ? request.activeId ?? window.activeId : request.activeId, request.restoring, request.readers);
     if (request.kind === "window") {
       this.spaces.updateWindow(windowId, {
         ...request.patch,
@@ -506,6 +533,19 @@ class AppHost {
         spaces: this.spaces.getSnapshot(),
         documents: this.documents.getSnapshot().documents.filter(entry => !entry.trash),
       };
+    if (request.kind === "project") {
+      this.spaces.editProject(window.spaceId, (project) =>
+        applyHumanAction(project, request.action),
+      );
+      await this.projectChanged(window.spaceId, "human", request.action);
+      return null;
+    }
+    if (request.kind === "pomodoro") {
+      this.spaces.setPomodoro(request.running);
+      await this.persist();
+      await invoke("host_changed");
+      return null;
+    }
     if (request.kind === "create-space" || request.kind === "update-space") {
       for (const identity of request.documentIds)
         if (!this.documents.getSnapshot().documents.some(entry => entry.id === identity && !entry.trash))
@@ -830,6 +870,32 @@ class AppHost {
       const parsed = z.object({ documentId: z.string().uuid() }).passthrough().parse(source);
       const { documentId, ...parameters } = parsed;
       return this.resources(documentId, resourceActionSchema.parse({ ...parameters, kind: method === "resources_read" ? "read" : method === "resource_attach" ? "attach" : "remove" }));
+    }
+    if (method.startsWith("project_")) {
+      const spaceId = z.string().uuid().parse(requestedSpace);
+      if (method !== "project_read") {
+        const action = agentProjectActionSchema.parse({
+          ...source,
+          kind:
+            method === "project_topic_set"
+              ? "topic-set"
+              : method === "project_aside_add"
+                ? "aside-add"
+                : "aside-answer",
+          ...(source.kind === undefined ? {} : { asideKind: source.kind }),
+        });
+        this.spaces.editProject(spaceId, (project) =>
+          applyAgentAction(project, action, agentId ?? null),
+        );
+        await this.projectChanged(spaceId, "agent", action);
+      }
+      const space = this.spaces.space(spaceId);
+      return {
+        spaceId,
+        title: space.title,
+        ...space.project,
+        pomodoro: this.spaces.getSnapshot().pomodoro,
+      };
     }
     if (method === "space_create")
       return this.request(

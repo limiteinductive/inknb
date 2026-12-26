@@ -3,6 +3,8 @@ import { anchorSchema, selectionSchema } from "./domain";
 import { draftSchema } from "./images";
 import { previewAnchorSchema } from "./preview-model";
 import { pageDraftSchema } from "./document-page";
+import { pomodoroMinutes, pomodoroSchema, projectSchema } from "./project";
+import type { Project } from "./project";
 
 export const asideReaderSchema = z.object({
   scrollTop: z.number().nonnegative().default(0),
@@ -50,6 +52,7 @@ export const spaceSchema = z.object({
   documentIds: z.array(z.string().uuid()),
   pinnedIds: z.array(z.string().uuid()),
   homeId: z.string().uuid().nullable(),
+  project: projectSchema.prefault({}),
 });
 export const spaceWindowSchema = z.object({
   id: z.string().uuid(),
@@ -77,6 +80,7 @@ export const spacesSchema = z.object({
   defaultSpaceId: z.string().uuid(),
   windows: z.array(spaceWindowSchema),
   lastWindowId: z.string().uuid().nullable(),
+  pomodoro: pomodoroSchema.nullable().default(null),
 });
 export type DocumentViewState = z.infer<typeof documentViewSchema>;
 export type Space = z.infer<typeof spaceSchema>;
@@ -217,6 +221,32 @@ export class Spaces {
     };
     this.changed(this.state);
     return space;
+  }
+
+  editProject(identity: string, edit: (project: Project) => Project): Project {
+    const project = projectSchema.parse(edit(this.space(identity).project));
+    this.state = {
+      ...this.state,
+      spaces: this.state.spaces.map((space) =>
+        space.id === identity ? { ...space, project } : space,
+      ),
+    };
+    this.changed(this.state);
+    return project;
+  }
+
+  setPomodoro(running: boolean): void {
+    this.state = {
+      ...this.state,
+      pomodoro: running
+        ? {
+            endsAt: new Date(
+              Date.now() + pomodoroMinutes * 60_000,
+            ).toISOString(),
+          }
+        : null,
+    };
+    this.changed(this.state);
   }
 
   pin(spaceId: string, documentId: string, pinned: boolean): void {

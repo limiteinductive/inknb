@@ -1,6 +1,6 @@
 [
-  {"id": "commands","label": "Commands","scope": "application","defaults": ["Mod+KeyP"]},
-  {"id": "project-search","label": "Search project","scope": "application","defaults": ["Mod+KeyK"]},
+  {"id": "commands","label": "Commands","scope": "application","defaults": ["Mod+Shift+KeyP"],"repeat": false},
+  {"id": "project-search","label": "Search project","scope": "application","defaults": ["Mod+KeyP","Mod+KeyK"],"repeat": false},
   {"id": "sidebar","label": "Toggle library","scope": "application","defaults": ["Mod+Backslash"]},
   {"id": "new","label": "New document","scope": "application","defaults": ["Mod+KeyN"]},
   {"id": "open","label": "Open document","scope": "application","defaults": ["Mod+KeyO"]},
@@ -17,7 +17,7 @@
   {"id": "accept-asides","label": "Accept all suggestions","scope": "application","defaults": []},
   {"id": "focus","label": "Toggle focus mode","scope": "application","defaults": ["Mod+Shift+KeyF"]},
   {"id": "find","label": "Find in document","scope": "application","defaults": ["Mod+KeyF"]},
-  {"id": "preview","label": "Open published output","scope": "application","defaults": ["Mod+Shift+KeyP"]},
+  {"id": "preview","label": "Open published output","scope": "application","defaults": ["Mod+Alt+KeyP"]},
   {"id": "asides","label": "Toggle asides","scope": "application","defaults": []},
   {"id": "review","label": "Review suggestions","scope": "application","defaults": []},
   {"id": "outline","label": "Toggle document outline","scope": "application","defaults": []},

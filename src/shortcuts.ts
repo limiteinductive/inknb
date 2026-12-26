@@ -39,6 +39,18 @@ export function shortcutTooltip(label: string, identity: string, preferences: Pi
   return shortcut ? `${label} (${shortcut})` : label;
 }
 
+const typedKeys = new Map<string, string>();
+
+function typedKey(event: KeyboardEvent): string {
+  if (event.altKey) return typedKeys.get(event.code) ?? event.code;
+  const letter = /^[a-z]$/i.test(event.key);
+  if (!letter && !(event.code.startsWith("Key") && /^[\\[\]\-=,./;'`]$/.test(event.key)))
+    return event.code || normalizeShortcut(event.key);
+  const key = normalizeShortcut(event.key);
+  if (event.code) typedKeys.set(event.code, key);
+  return key;
+}
+
 let focusVersion = 0;
 if (typeof document !== "undefined") document.addEventListener("focusin", () => { focusVersion++; }, true);
 
@@ -63,7 +75,7 @@ export class ShortcutResolver {
       return true;
     }
     const modifiers = [event.altKey ? "Alt" : "", event.ctrlKey ? "Ctrl" : "", event.metaKey ? "Meta" : "", event.shiftKey ? "Shift" : ""].filter(Boolean);
-    const key = event.code || normalizeShortcut(event.key);
+    const key = typedKey(event);
     const stroke = [...modifiers, key].join("+");
     const commands = catalog.filter(command => command.scope === scope);
     let sequence = this.sequence ? `${this.sequence} ${stroke}` : stroke;
