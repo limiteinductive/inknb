@@ -585,8 +585,9 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
         <section className="task-section">
           <h2>Done when</h2>
           <Prose
+            multiline
             label="Done when"
-            prompt="Describe the result that would settle this"
+            prompt="List the results that would settle this"
             value={task.doneWhen}
             onSave={(doneWhen) => update({ doneWhen })}
           />
