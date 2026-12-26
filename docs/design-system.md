@@ -14,6 +14,7 @@ Keep related labels and controls closer than separate groups. A section gap uses
 
 | Role | Size / line height | Weight |
 | --- | --- | --- |
+| Page title | 24 / 32 | 600 |
 | Panel title | 14 / 20 | 600 |
 | Section title | 16 / 24 | 600 |
 | Interface body | 13 / 20 | 400 |
@@ -76,6 +77,16 @@ Each table exposes the shared comment-plus icon with a tooltip and accessible la
 Double-clicking an image opens a fitted preview. The image context menu also provides Zoom Image. Clicking the preview toggles actual size. The viewer scrolls at actual size. Escape and the close icon return to the document without changing its content.
 
 Wide tables expand the document column to use available space. Prose keeps its reading width and center. The aside gutter remains separate. Tables scroll horizontally when the available space cannot fit them. Tables inside cards, lists, and quotes stay within their parent.
+
+## Selection, fills, and small windows
+
+The background alone marks the selected sidebar row. Selection does not change the font weight, border, or row size. Sidebar icons have no frame.
+
+Editable cells and answer choices use `--control-fill` without a border. Do not place a bordered box inside another bordered box. The decisions panel shows its decisions without a card edge.
+
+Dates show the short month and day, with the year when it differs from the current one. An overdue task shows its date in the danger color.
+
+Asides are at least 280 pixels wide, so they fit beside the text at the default window size. The library closes when the window becomes narrow and returns when it widens.
 
 ## Writing commands
 
