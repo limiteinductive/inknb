@@ -14,6 +14,46 @@ pub async fn register_preview(path: String) -> Result<inknb_core::previews::Prev
     .map_err(|error| error.to_string())?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfFile {
+    data: String,
+    file_hash: String,
+}
+
+#[tauri::command]
+pub async fn read_pdf(path: String) -> Result<PdfFile, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = inknb_core::previews::read_pdf(Path::new(&path))?;
+        Ok(PdfFile {
+            file_hash: inknb_core::storage::fingerprint(&bytes),
+            data: base64::engine::general_purpose::STANDARD.encode(bytes),
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn register_pdf(
+    document_id: uuid::Uuid,
+    title: String,
+    path: String,
+    file_hash: String,
+) -> Result<inknb_core::previews::PreviewInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        inknb_core::previews::register_pdf(
+            &application_directory()?,
+            document_id,
+            &title,
+            Path::new(&path),
+            &file_hash,
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 pub fn preview_info(artifact_id: String) -> Result<inknb_core::previews::PreviewInfo, String> {
     inknb_core::previews::info(&application_directory()?, &artifact_id)

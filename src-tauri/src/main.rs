@@ -134,6 +134,8 @@ fn main() {
             delivery::component_info,
             preview_assets::register_preview,
             preview_assets::register_markdown_preview,
+            preview_assets::read_pdf,
+            preview_assets::register_pdf,
             capture::preview_capture,
             capture::preview_capture_read,
             capture::document_capture,

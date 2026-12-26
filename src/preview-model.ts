@@ -46,6 +46,8 @@ export const previewReferenceSchema = z.object({
   kind: z.enum(["html", "pdf"]),
   title: z.string(),
   publishedAt: z.string(),
+  path: z.string().optional(),
+  fileHash: z.string().optional(),
 });
 export type PreviewReference = z.infer<typeof previewReferenceSchema>;
 
@@ -55,10 +57,17 @@ export const previewBuildSchema = z.object({
   message: z.string().max(2000).nullable(),
 });
 
+export const pdfFileSchema = z.object({
+  data: z.string(),
+  fileHash: z.string(),
+});
+
 export const previewInfoSchema = z.object({
   artifactId: z.string().regex(/^[a-f0-9]{64}$/),
   sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
   sourceText: z.string(),
+  path: z.string(),
+  fileHash: z.string(),
   manifest: z.object({
     version: z.literal(1),
     documentId: z.string().uuid(),
@@ -89,18 +98,34 @@ export const previewInfoSchema = z.object({
 });
 export type PreviewInfo = z.infer<typeof previewInfoSchema>;
 
-export const previewActionSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("aside-width"),
-    width: z.number().finite().min(280),
-  }),
-  z.object({ kind: z.literal("loading"), artifactId: z.string() }),
+export function previewReference(information: PreviewInfo): PreviewReference {
+  return {
+    artifactId: information.artifactId,
+    sourceHash: information.sourceHash,
+    kind: information.manifest.kind,
+    title: information.manifest.title,
+    publishedAt: new Date().toISOString(),
+    path: information.path,
+    fileHash: information.fileHash,
+  };
+}
+
+export const previewStatusSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("ready"), information: previewInfoSchema }),
   z.object({
     kind: z.literal("failed"),
     artifactId: z.string(),
     error: z.string(),
   }),
+]);
+
+export const previewActionSchema = z.discriminatedUnion("kind", [
+  ...previewStatusSchema.options,
+  z.object({
+    kind: z.literal("aside-width"),
+    width: z.number().finite().min(280),
+  }),
+  z.object({ kind: z.literal("loading"), artifactId: z.string() }),
   z.object({
     kind: z.literal("selected"),
     information: previewInfoSchema,

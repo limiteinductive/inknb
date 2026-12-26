@@ -1,5 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import { previewInfoSchema, textFingerprint } from "../preview-model";
+import {
+  previewInfoSchema,
+  previewReference,
+  textFingerprint,
+} from "../preview-model";
 import { toolSchemas } from "../tool-contract";
 import type { ControlContext } from "./context";
 
@@ -246,13 +250,7 @@ async function previewPublish(
     throw Error(
       "The document or published preview changed during registration. Read preview_read again.",
     );
-  const reference = {
-    artifactId: info.artifactId,
-    sourceHash: info.sourceHash,
-    kind: info.manifest.kind,
-    title: info.manifest.title,
-    publishedAt: new Date().toISOString(),
-  };
+  const reference = previewReference(info);
   context.changed({
     ...context.state.metadata,
     preview: reference,

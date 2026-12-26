@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use uuid::Uuid;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -103,6 +103,8 @@ pub struct PreviewInfo {
     pub manifest: PreviewManifest,
     pub source_hash: String,
     pub source_text: String,
+    pub path: PathBuf,
+    pub file_hash: String,
 }
 
 pub fn register(directory: &Path, package: &Path) -> Result<PreviewInfo, String> {
@@ -149,6 +151,13 @@ pub fn register(directory: &Path, package: &Path) -> Result<PreviewInfo, String>
             files.insert(name, bytes);
         }
     }
+    register_files(directory, files)
+}
+
+fn register_files(
+    directory: &Path,
+    files: BTreeMap<String, Vec<u8>>,
+) -> Result<PreviewInfo, String> {
     let manifest: PreviewManifest = serde_json::from_slice(
         files
             .get("inknb-preview.json")
@@ -203,11 +212,7 @@ pub fn register(directory: &Path, package: &Path) -> Result<PreviewInfo, String>
             std::str::from_utf8(entry).map_err(|_| "The HTML entry must use UTF-8.")?;
         }
         PreviewKind::Pdf => {
-            if !entry.starts_with(b"%PDF-")
-                || !entry[entry.len().saturating_sub(1024)..]
-                    .windows(5)
-                    .any(|window| window == b"%%EOF")
-            {
+            if !complete_pdf(entry) {
                 return Err("The PDF entry is incomplete or invalid.".into());
             }
         }
@@ -260,7 +265,7 @@ pub fn register(directory: &Path, package: &Path) -> Result<PreviewInfo, String>
                 return Err(format!(
                     "Source mapping {} has an invalid rendered target.",
                     mapping.id
-                ))
+                ));
             }
         }
     }
@@ -300,6 +305,88 @@ pub fn register(directory: &Path, package: &Path) -> Result<PreviewInfo, String>
         result?;
     }
     info(directory, &artifact_id)
+}
+
+fn complete_pdf(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"%PDF-")
+        && bytes[bytes.len().saturating_sub(1024)..]
+            .windows(5)
+            .any(|window| window == b"%%EOF")
+}
+
+const PDF_ENTRY: &str = "document.pdf";
+const PDF_LIMIT: u64 = 64 * 1024 * 1024;
+
+pub fn read_pdf(path: &Path) -> Result<Vec<u8>, String> {
+    if !path.is_absolute() {
+        return Err("Use the absolute path of a local PDF.".into());
+    }
+    if !path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+    {
+        return Err("Choose a file whose name ends in .pdf.".into());
+    }
+    let unavailable = |error: std::io::Error| match error.kind() {
+        std::io::ErrorKind::NotFound => format!("There is no file at {}.", path.display()),
+        _ => format!("This PDF could not be read: {error}"),
+    };
+    if !fs::metadata(path).map_err(unavailable)?.is_file() {
+        return Err("Choose a PDF file, not a folder.".into());
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .map_err(unavailable)?
+        .take(PDF_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(unavailable)?;
+    if bytes.len() as u64 > PDF_LIMIT {
+        return Err("This PDF is larger than 64 MiB.".into());
+    }
+    if !complete_pdf(&bytes) {
+        return Err(
+            "This file is not a complete PDF. Download it again or export a new copy.".into(),
+        );
+    }
+    Ok(bytes)
+}
+
+pub fn register_pdf(
+    directory: &Path,
+    document_id: Uuid,
+    title: &str,
+    path: &Path,
+    file_hash: &str,
+) -> Result<PreviewInfo, String> {
+    let bytes = read_pdf(path)?;
+    if fingerprint(&bytes) != file_hash {
+        return Err("The PDF changed during the import. Import it again.".into());
+    }
+    let mut title_end = title.len().min(160);
+    while !title.is_char_boundary(title_end) {
+        title_end -= 1;
+    }
+    let manifest = PreviewManifest {
+        version: 1,
+        document_id,
+        kind: PreviewKind::Pdf,
+        title: title[..title_end].to_owned(),
+        entry: PDF_ENTRY.into(),
+        source: "source.txt".into(),
+        source_map: Vec::new(),
+        page: None,
+    };
+    register_files(
+        directory,
+        BTreeMap::from([
+            (
+                "inknb-preview.json".to_owned(),
+                serde_json::to_vec(&manifest).map_err(|error| error.to_string())?,
+            ),
+            (PDF_ENTRY.to_owned(), bytes),
+            ("source.txt".to_owned(), Vec::new()),
+        ]),
+    )
 }
 
 pub fn load(directory: &Path, artifact_id: &str) -> Result<PreviewRecord, String> {
@@ -345,10 +432,102 @@ pub fn asset(directory: &Path, artifact_id: &str, name: &str) -> Result<Vec<u8>,
 pub fn info(directory: &Path, artifact_id: &str) -> Result<PreviewInfo, String> {
     let record = load(directory, artifact_id)?;
     let source = asset(directory, artifact_id, &record.manifest.source)?;
+    let file_hash = record
+        .files
+        .get(&record.manifest.entry)
+        .ok_or("The preview entry is missing.")?
+        .clone();
     Ok(PreviewInfo {
+        path: directory
+            .join("previews")
+            .join(artifact_id)
+            .join("files")
+            .join(&record.manifest.entry),
+        file_hash,
         artifact_id: artifact_id.into(),
         manifest: record.manifest,
         source_hash: record.source_hash,
         source_text: String::from_utf8(source).map_err(|error| error.to_string())?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PDF: &[u8] = b"%PDF-1.4\nsynthetic\n%%EOF\n";
+
+    fn workspace() -> PathBuf {
+        let directory = std::env::temp_dir().join(format!("inknb-pdf-{}", Uuid::new_v4()));
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    #[test]
+    fn keeps_a_pdf_after_the_original_is_gone() {
+        let directory = workspace();
+        let original = directory.join("Garden Study.PDF");
+        fs::write(&original, PDF).unwrap();
+        let title = format!("{}é", "a".repeat(159));
+        let imported = register_pdf(
+            &directory,
+            Uuid::new_v4(),
+            &title,
+            &original,
+            &fingerprint(PDF),
+        )
+        .unwrap();
+        fs::remove_file(&original).unwrap();
+
+        assert_eq!(fs::read(&imported.path).unwrap(), PDF);
+        assert_eq!(imported.file_hash, fingerprint(PDF));
+        assert_eq!(
+            asset(&directory, &imported.artifact_id, PDF_ENTRY).unwrap(),
+            PDF
+        );
+        let information = info(&directory, &imported.artifact_id).unwrap();
+        assert_eq!(information.manifest.title, "a".repeat(159));
+        assert_eq!(information.source_text, "");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn refuses_files_that_are_not_complete_pdfs() {
+        let directory = workspace();
+        let refused = |name: &str, bytes: &[u8]| {
+            let path = directory.join(name);
+            fs::write(&path, bytes).unwrap();
+            read_pdf(&path).unwrap_err()
+        };
+        assert!(refused("notes.txt", PDF).contains("ends in .pdf"));
+        assert!(refused("page.pdf", b"<html></html>").contains("not a complete PDF"));
+        assert!(refused("cut.pdf", b"%PDF-1.4\ncut").contains("not a complete PDF"));
+        assert!(
+            read_pdf(&directory.join("missing.pdf"))
+                .unwrap_err()
+                .contains("There is no file at")
+        );
+        assert!(
+            read_pdf(Path::new("document.pdf"))
+                .unwrap_err()
+                .contains("absolute path")
+        );
+
+        let changed = directory.join("changed.pdf");
+        fs::write(&changed, PDF).unwrap();
+        assert!(
+            register_pdf(
+                &directory,
+                Uuid::new_v4(),
+                "Changed",
+                &changed,
+                &fingerprint(b"earlier")
+            )
+            .err()
+            .unwrap()
+            .contains("changed during the import")
+        );
+        assert!(!directory.join("previews").exists());
+        fs::remove_dir_all(directory).unwrap();
+    }
 }
