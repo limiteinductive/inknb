@@ -600,3 +600,15 @@ A synthetic article now shows its title, two authors separated by `\and`, explic
 The actual verification app was inspected at 1360 by 900 and the minimum 700 by 480 in light and dark appearances. Title and abstract content remained legible without horizontal clipping; selecting a source passage succeeded. Native keyboard, Undo, and dialog inspection could not run while macOS was locked, and the installed app was not replaced.
 
 Title metadata uses a plain text presentation, including explicit line breaks. This does not execute arbitrary TeX macros or reproduce document-class-specific title layouts.
+
+## PDF import and output shown as a document, 2026-12-26
+
+The committed source passed `npm run check`, all 75 frontend tests, and all 21 Rust tests in a clean export. Clippy with warnings denied reports two existing errors in the untouched `crates/inknb/src/main.rs`.
+
+An isolated profile ran synthetic files: a seven-page two-column paper, an image-only scan, and damaged, truncated, and missing PDFs. Import copied the paper, a repeated call returned the same document, and the paper opened after its original was deleted. The bad files returned plain errors and created no document. With a BOUNDARY document present, `document_create` was refused and `paper_import` succeeded.
+
+A selection across three lines became an aside with its highlight. A connected agent read its quote, page, and PDF path, then replied. The aside, highlight, and scroll position returned after a restart. A sentence repeated on every page highlighted the selected occurrence on page 5. A region on the scan produced an aside with its image. Light and dark were inspected at 1180 by 820 and 700 by 480. Resizing between 700 and 1500 kept the passage in place.
+
+An empty document displayed published HTML and replaced it with a new publication while keeping scroll position 200. Selected HTML text became an aside. The detached window still displayed the same output.
+
+Selections and clicks were synthetic DOM events sent by a temporary test hook in a copy of the app, with the committed frontend. Native mouse and keyboard selection remains unverified. The later checks ran while the window was on another desktop, with animation frames replaced by timers. A password-protected PDF and a PDF in the detached window were not run.
