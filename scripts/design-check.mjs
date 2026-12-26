@@ -73,6 +73,22 @@ for (const file of files.filter((file) => file.endsWith(".css"))) {
     readFileSync(new URL(filename, root), "utf8"),
     { from: filename },
   );
+  if (filename === "src/style.css") {
+    for (const node of stylesheet.nodes) {
+      if (node.type === "comment") continue;
+      const target =
+        node.type === "atrule" && node.name === "import" && !node.nodes
+          ? node.params
+              .trim()
+              .match(/^(?:url\(\s*(?:"([^"]+)"|'([^']+)'|([^)\s"']+))\s*\)|"([^"]+)"|'([^']+)')(?:\s|$)/)
+          : null;
+      const resolved = target?.slice(1).find(Boolean)?.trim();
+      if (resolved) continue;
+      problems.push(
+        `${filename}:${node.source?.start?.line ?? 1}: style.css is an import manifest; place rules in src/styles/ or component sheets.`,
+      );
+    }
+  }
   stylesheet.walkRules((rule) => {
     const selectors = rule.selectors;
     if (

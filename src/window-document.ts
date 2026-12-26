@@ -11,7 +11,7 @@ import { shareMetadata, shareValue } from "./snapshot-sharing";
 import { documentState, receiveDocument } from "./document-publication";
 import type { CommentReceipt, DocumentHost, SessionState } from "./session";
 import type { Binding, Metadata, Selection } from "./domain";
-import { captureAnchor, mapAnchor } from "./domain";
+import { captureAnchor, mapAnchor, proposalAnchorKey } from "./domain";
 import { passageSourceSchema, textRange, mapPassageDrafts } from "./passage-reference";
 import type { AsideAction } from "./aside-actions";
 import type { HostRequest, DocumentExchange } from "./host-protocol";
@@ -187,7 +187,7 @@ export class WindowDocument extends DocumentReader {
         drafts: local.drafts,
         pendingSource: this.pendingWriting(),
         asideNarrow: local.asideNarrow,
-        ...resolvedAsideView(local, state.metadata.threads
+        ...resolvedAsideView({ ...local, metadata: state.metadata }, state.metadata.threads
           .filter((thread) => thread.resolved && local.metadata.threads.some((previous) => previous.id === thread.id && !previous.resolved))
           .map((thread) => thread.id)),
         text: source,
@@ -203,12 +203,22 @@ export class WindowDocument extends DocumentReader {
         }),
         dirty: Boolean(this.model && sendableSteps(this.model.state)),
       });
+      const snapshot = this.getSnapshot();
       this.model?.restoreAnchors(
-        Object.fromEntries(
-          [...this.getSnapshot().metadata.threads, ...this.getSnapshot().metadata.decisions].flatMap((thread) =>
+        Object.fromEntries([
+          ...[...snapshot.metadata.threads, ...snapshot.metadata.decisions].flatMap((thread) =>
             thread.anchor ? [[thread.id, thread.anchor]] : [],
           ),
-        ),
+          ...snapshot.metadata.proposals.flatMap((proposal) =>
+            proposal.status === "pending" &&
+            proposal.from >= 0 &&
+            proposal.from <= proposal.to &&
+            proposal.to <= snapshot.text.length &&
+            snapshot.text.slice(proposal.from, proposal.to) === proposal.expectedText
+              ? [[proposalAnchorKey(proposal.id), captureAnchor(snapshot.text, proposal)]]
+              : [],
+          ),
+        ]),
       );
     } finally {
       this.receiving = false;
@@ -425,7 +435,16 @@ export class WindowDocument extends DocumentReader {
     );
   }
   async proposal(proposalId: string, accept: boolean): Promise<void> {
+    const surface = this.surface;
+    const focused = document.activeElement;
     await this.action({ kind: "proposal", proposalId, accept });
+    if (
+      surface &&
+      this.surface === surface &&
+      (document.activeElement === document.body || document.activeElement === focused) &&
+      (!focused || !focused.isConnected)
+    )
+      documentScroll(surface.dom).focus({ preventScroll: true });
   }
   hideComponent(componentId: string): void {
     void this.action({ kind: "component-hide", componentId }).catch((error) =>

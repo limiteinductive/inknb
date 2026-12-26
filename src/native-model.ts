@@ -29,7 +29,7 @@ import type {
   Selection as SourceSelection,
   TextChange,
 } from "./domain";
-import { captureAnchor, mapAnchor } from "./domain";
+import { captureAnchor, mapAnchor, proposalAnchorKey } from "./domain";
 import type { DocumentSession } from "./session";
 
 const operationSchema = z.record(z.string(), z.literal("applied"));
@@ -185,6 +185,17 @@ export class NativeDocumentModel {
     });
     for (const thread of [...snapshot.metadata.threads, ...snapshot.metadata.decisions])
       if (thread.anchor) this.anchors[thread.id] = this.capture(thread.anchor);
+    for (const proposal of snapshot.metadata.proposals)
+      if (
+        proposal.status === "pending" &&
+        proposal.from >= 0 &&
+        proposal.from <= proposal.to &&
+        proposal.to <= snapshot.text.length &&
+        snapshot.text.slice(proposal.from, proposal.to) === proposal.expectedText
+      )
+        this.anchors[proposalAnchorKey(proposal.id)] = this.capture(
+          captureAnchor(snapshot.text, proposal),
+        );
   }
 
   get selection(): SourceSelection {
@@ -514,7 +525,11 @@ export class NativeDocumentModel {
     const parent = this.node(parentIdentity);
     if (moving.position < 0 || (parent.position >= moving.position && parent.position < moving.position + moving.node.nodeSize))
       throw Error("An object cannot move inside itself.");
-    if (beforeIdentity === identity) return this.state.tr;
+    if (beforeIdentity === identity) {
+      if (this.state.doc.resolve(moving.position).parent.attrs.identity !== parentIdentity)
+        throw Error("The destination object changed.");
+      return this.state.tr;
+    }
     let insertion = parent.position + 1 + parent.node.content.size;
     let childIndex = parent.node.childCount;
     if (beforeIdentity) {

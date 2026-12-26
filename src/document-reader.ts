@@ -19,7 +19,7 @@ import type { PreviewState } from "./preview-window";
 import { asideExpanded } from "./aside-state";
 import { captureAnchor, createMetadata, defaultPreferences, relocateAnchor, threadActivity } from "./domain";
 import type { Anchor, AsideReference } from "./domain";
-import type { SessionState, DocumentHost } from "./session";
+import type { SessionState, DocumentHost } from "./session-types";
 
 export abstract class DocumentReader {
   constructor(readonly host?: DocumentHost) {}

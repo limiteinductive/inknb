@@ -1,0 +1,88 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--interface-font);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button,
+input,
+textarea {
+  font: inherit;
+}
+button {
+  color: inherit;
+}
+a[href] {
+  cursor: pointer;
+}
+button,
+[role="radio"],
+summary,
+[role="switch"] {
+  -webkit-tap-highlight-color: transparent;
+}
+button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+:focus {
+  outline: none;
+}
+:where(
+  button,
+  summary,
+  a[href],
+  [role="button"],
+  [role="radio"],
+  [role="switch"],
+  [role="tab"]
+):is(:focus-visible, [data-focus-visible]) {
+  background-color: var(--hover);
+}
+:where(input, textarea, select):is(:focus-visible, [data-focus-visible]) {
+  box-shadow: inset 0 -1px var(--accent-line);
+}
+input,
+textarea {
+  color: var(--ink);
+  background: transparent;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.library-sidebar,
+.titlebar,
+.preview-heading,
+.message-heading,
+button,
+[role="menu"],
+[role="tooltip"] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+::selection {
+  background: var(--selection);
+}
+.app {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}

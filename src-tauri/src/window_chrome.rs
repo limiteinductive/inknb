@@ -163,3 +163,91 @@ pub fn synchronize(
     }
     Ok(())
 }
+
+pub fn install_observers(handle: &tauri::AppHandle) -> NativeObservers {
+    use block2::RcBlock;
+    use objc2_app_kit::{
+        NSWindowDidChangeBackingPropertiesNotification, NSWindowDidEnterFullScreenNotification,
+        NSWindowDidExitFullScreenNotification, NSWindowDidResizeNotification,
+        NSWindowWillEnterFullScreenNotification, NSWindowWillExitFullScreenNotification,
+    };
+    use objc2_foundation::{NSNotification, NSOperationQueue};
+
+    let window = handle
+        .get_webview_window("host")
+        .expect("The writing window is unavailable.");
+    let native = unsafe {
+        Retained::retain(
+            window
+                .ns_window()
+                .expect("The native window is unavailable.") as *mut NSWindow,
+        )
+    }
+    .expect("The native window is unavailable.");
+    let mode = if native.styleMask().contains(NSWindowStyleMask::FullScreen) {
+        WindowMode::Fullscreen
+    } else {
+        WindowMode::Windowed
+    };
+    synchronize(&native, &window, mode).expect("Window controls could not be measured.");
+    let center = NSNotificationCenter::defaultCenter();
+    let notifications = unsafe {
+        [
+            (
+                NSWindowWillEnterFullScreenNotification,
+                Some(WindowMode::EnteringFullscreen),
+            ),
+            (
+                NSWindowDidEnterFullScreenNotification,
+                Some(WindowMode::Fullscreen),
+            ),
+            (
+                NSWindowWillExitFullScreenNotification,
+                Some(WindowMode::ExitingFullscreen),
+            ),
+            (
+                NSWindowDidExitFullScreenNotification,
+                Some(WindowMode::Windowed),
+            ),
+            (NSWindowDidResizeNotification, None),
+            (NSWindowDidChangeBackingPropertiesNotification, None),
+        ]
+    };
+    let mut tokens = Vec::new();
+    for (notification, transition) in notifications {
+        let handle = handle.clone();
+        let callback = RcBlock::new(move |notification: std::ptr::NonNull<NSNotification>| {
+            let Some(object) = (unsafe { notification.as_ref() }).object() else {
+                return;
+            };
+            for window in handle.webview_windows().values() {
+                let Ok(pointer) = window.ns_window() else {
+                    continue;
+                };
+                if pointer != Retained::as_ptr(&object) as *mut std::ffi::c_void {
+                    continue;
+                }
+                let observed = unsafe { &*(pointer as *mut NSWindow) };
+                let mode = transition.unwrap_or_else(|| {
+                    window
+                        .state::<Mutex<HashMap<String, WindowChrome>>>()
+                        .lock()
+                        .unwrap()
+                        .get(window.label())
+                        .map(|chrome| chrome.mode)
+                        .unwrap_or(WindowMode::Windowed)
+                });
+                let _ = synchronize(observed, window, mode);
+            }
+        });
+        tokens.push(unsafe {
+            center.addObserverForName_object_queue_usingBlock(
+                Some(notification),
+                None,
+                Some(&NSOperationQueue::mainQueue()),
+                &callback,
+            )
+        });
+    }
+    NativeObservers { center, tokens }
+}

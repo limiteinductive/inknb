@@ -1,4 +1,5 @@
 import { toolRouting } from "./tool-contract";
+import { hookConsumers, matchingConsumers } from "./consumers";
 import { searchDocuments } from "./document-search";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -37,6 +38,7 @@ class AppHost {
 
   async start(): Promise<void> {
     const hostWindow = getCurrentWindow();
+    hookConsumers.start();
     await invoke("host_lifecycle", {
       status: { phase: "starting", message: null },
     });
@@ -762,11 +764,15 @@ class AppHost {
           memberships: this.spaces.getSnapshot().spaces.filter(space => space.documentIds.includes(entry.id)).map(space => ({ spaceId: space.id, pinned: space.pinnedIds.includes(entry.id) })),
         };
         if (session.getSnapshot().previewHost === "detached") await this.documents.closePreview();
-        for (const space of this.spaces.getSnapshot().spaces.filter(space => space.documentIds.includes(entry.id))) {
-          const documentIds = space.documentIds.filter(identity => identity !== entry.id);
-          this.spaces.update(space.id, { ...space, documentIds, homeId: space.homeId === entry.id ? documentIds[0] ?? null : space.homeId });
+        await session.control("document_delete", parsed, agentId);
+        const latest = this.documents.getSnapshot();
+        const latestEntry = latest.documents.find(entry => entry.id === parsed.documentId)!;
+        if (latestEntry.trash) return { documentId: latestEntry.id, deletionId: latestEntry.trash.deletionId, deletedAt: latestEntry.trash.deletedAt };
+        for (const space of this.spaces.getSnapshot().spaces.filter(space => space.documentIds.includes(latestEntry.id))) {
+          const documentIds = space.documentIds.filter(identity => identity !== latestEntry.id);
+          this.spaces.update(space.id, { ...space, documentIds, homeId: space.homeId === latestEntry.id ? documentIds[0] ?? null : space.homeId });
         }
-        this.documents.update({ documents: current.documents.map(candidate => candidate.id === entry.id ? { ...candidate, trash } : candidate), activeId: current.activeId === entry.id ? current.documents.find(candidate => candidate.id !== entry.id && !candidate.trash)?.id ?? null : current.activeId });
+        this.documents.update({ documents: latest.documents.map(candidate => candidate.id === latestEntry.id ? { ...candidate, trash } : candidate), activeId: latest.activeId === latestEntry.id ? latest.documents.find(candidate => candidate.id !== latestEntry.id && !candidate.trash)?.id ?? null : latest.activeId });
         await this.persist();
         await invoke("host_changed");
         return { documentId: entry.id, deletionId: trash.deletionId, deletedAt: trash.deletedAt };
@@ -804,9 +810,15 @@ class AppHost {
     if (method === "requests_list" && source.allConnected === true) {
       toolRouting.requests.options[1].parse(source);
       if (!agentId) throw Error("Identify the connected caller first.");
+      const allConsumers = hookConsumers.getSnapshot();
       return [...this.documents.sessions.values()].filter(session => !this.documents.getSnapshot().documents.find(entry => entry.id === session.getSnapshot().metadata.documentId)?.trash).flatMap((session) => {
         const metadata = session.getSnapshot().metadata;
-        return metadata.requests.filter((request) => request.state !== "answered" && request.binding && `${request.binding.provider}:${request.binding.sessionId}` === agentId).map((request) => ({ ...request, documentId: metadata.documentId, thread: metadata.threads.find((thread) => thread.id === request.threadId), annotation: metadata.annotations.find(annotation => request.trigger.kind === "annotation" && annotation.id === request.trigger.annotationId), permission: session.agentAccess }));
+        const consumers = matchingConsumers(
+          allConsumers,
+          metadata.documentId,
+          "request.created",
+        );
+        return metadata.requests.filter((request) => request.state !== "answered" && request.binding && `${request.binding.provider}:${request.binding.sessionId}` === agentId).map((request) => ({ ...request, documentId: metadata.documentId, thread: metadata.threads.find((thread) => thread.id === request.threadId), annotation: metadata.annotations.find(annotation => request.trigger.kind === "annotation" && annotation.id === request.trigger.annotationId), permission: session.agentAccess, hookConsumers: consumers }));
       });
     }
     if (method === "spaces_read")

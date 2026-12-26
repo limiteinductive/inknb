@@ -1830,6 +1830,7 @@ version = "0.5.1"
 dependencies = [
  "inknb-core",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]

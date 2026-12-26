@@ -19,9 +19,18 @@ export function documentOutline(
   const headings: DocumentHeading[] = [];
   document.descendants((node, position) => {
     if (node.type.name !== "heading") return;
+    const title = node.textBetween(0, node.content.size, "", (leaf) =>
+      leaf.type.name === "math"
+        ? String(leaf.attrs.value)
+        : leaf.type.name === "image"
+          ? String(leaf.attrs.alt ?? "")
+          : leaf.type.name === "source_inline"
+            ? String(leaf.attrs.original ?? leaf.attrs.label ?? "")
+            : "",
+    );
     headings.push({
       identity: String(node.attrs.identity),
-      title: node.textContent,
+      title,
       level: Number(node.attrs.level),
       from: sourcePosition(projection, position + 1),
     });

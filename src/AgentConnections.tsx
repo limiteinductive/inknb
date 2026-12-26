@@ -1,12 +1,16 @@
+import { useSyncExternalStore } from "react";
 import { Button, Switch } from "react-aria-components";
 import { invoke } from "@tauri-apps/api/core";
 import { useDocumentSession, useSessionSelector, sameFields } from "./use-session";
 import { PanelModal, PanelBody, PanelEmpty } from "./PanelPopover";
 import { agentAttribution } from "./domain";
+import { hookConsumers, matchingConsumers } from "./consumers";
 
 export default function AgentConnections({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const session = useDocumentSession();
   const state = useSessionSelector(session, state => ({ metadata: state.metadata, path: state.path, agentAccess: state.metadata.agentAccess ?? (state.preferences.agent_edits ? "edit" : "read") }), sameFields);
+  const allConsumers = useSyncExternalStore(hookConsumers.subscribe, hookConsumers.getSnapshot);
+  const consumers = matchingConsumers(allConsumers, state.metadata.documentId);
   return (
     <PanelModal open={open} onOpenChange={onOpenChange}
         className="agent-connection-popover"
@@ -14,7 +18,7 @@ export default function AgentConnections({ open, onOpenChange }: { open: boolean
         label="Agent connections"
       >
         <PanelBody className="agent-connection-body">
-          {!state.metadata.agents.length && (
+          {!state.metadata.agents.length && !consumers.length && (
             <PanelEmpty>No agents connected.</PanelEmpty>
           )}
           {state.metadata.agents.map((agent) => (
@@ -69,6 +73,29 @@ export default function AgentConnections({ open, onOpenChange }: { open: boolean
                   Disconnect
                 </Button>
               </div>
+            </div>
+          ))}
+          {consumers.map((consumer) => (
+            <div className="connected-agent" key={`hook:${consumer.name}`}>
+              <strong>{consumer.name}</strong>
+              <details open={consumer.state === "retrying" || consumer.state === "failed"}>
+                <summary>
+                  {consumer.state === "retrying"
+                    ? `Hook retrying (attempt ${consumer.attempts})`
+                    : consumer.state === "failed"
+                      ? "Hook failed"
+                      : consumer.connected
+                        ? "Hook active"
+                        : "Hook disconnected"}
+                </summary>
+                <code>{consumer.target}</code>
+                {consumer.error && <span>{consumer.error}</span>}
+                {consumer.deadLetters > 0 && (
+                  <span>
+                    {`${consumer.deadLetters} dead-lettered event${consumer.deadLetters === 1 ? "" : "s"}`}
+                  </span>
+                )}
+              </details>
             </div>
           ))}
           <Switch

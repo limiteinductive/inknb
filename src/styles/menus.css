@@ -1,0 +1,173 @@
+.space-switcher {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 6px;
+  min-width: 0;
+  max-width: 150px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: var(--label-size);
+  line-height: var(--label-line-height);
+}
+.context-menu-anchor {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.resource-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--control-size);
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  border-radius: 8px;
+  color: var(--ink);
+}
+.resource-link svg {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+.resource-link span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.resource-link:is(:hover, [data-focus-visible]) {
+  background: var(--hover);
+}
+.resources-list h3 {
+  margin: var(--space-3) var(--space-3) var(--space-1);
+  color: var(--muted);
+  font: var(--weight-medium) var(--text-detail-size)/var(--text-detail-height) var(--interface-font);
+}
+.menu-popover,
+.context-menu-popover,
+.space-popover,
+.aside-actions-popover {
+  min-width: var(--menu-min-width);
+  max-width: min(var(--menu-max-width), calc(100vw - var(--space-4)));
+  max-height: var(--available-height);
+  overflow: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--material-note);
+  color: var(--ink);
+  box-shadow: var(--elevation-panel);
+  outline: none;
+}
+.menu,
+.context-menu,
+.space-menu,
+.aside-menu {
+  outline: none;
+  font: var(--text-body-size)/var(--text-body-height) var(--interface-font);
+}
+.menu-item,
+.context-menu-item,
+.space-menu-item,
+.aside-menu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  min-height: var(--control-row-height);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+  outline: none;
+  cursor: default;
+  font: var(--text-body-size)/var(--text-body-height) var(--interface-font);
+}
+.menu-item[data-focused],
+.context-menu-item:is([data-focused], [data-open]) {
+  background: var(--hover);
+}
+.menu-item > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.menu-item[data-disabled] {
+  color: var(--faint);
+}
+.menu-item > svg,
+.recipient-trigger > svg {
+  flex-shrink: 0;
+}
+.recipient-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+.recipient-trigger[data-compact="true"] {
+  min-width: 0;
+  color: var(--ink);
+}
+.recipient-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-menu-shortcut {
+  color: var(--faint);
+  font-size: var(--text-detail-size);
+}
+.context-menu-separator {
+  height: 1px;
+  margin: var(--space-1) var(--space-2);
+  background: var(--line-soft);
+}
+.space-switcher span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.space-switcher svg {
+  flex: 0 0 auto;
+}
+.space-switcher:hover,
+.space-switcher[data-pressed] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.space-menu-item[data-focused] {
+  background: var(--hover);
+}
+.space-menu-divider {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+}
+
+.writing-window-drag {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--toolbar-height, 52px);
+  z-index: 8;
+}
+.library-reveal {
+  position: absolute;
+  top: 0;
+  left: calc(var(--window-controls-inset, 86px) + var(--space-3));
+  height: var(--toolbar-height, 52px);
+  display: flex;
+  align-items: center;
+  z-index: 9;
+}
+.library-heading .history-controls {
+  margin-inline-end: auto;
+}
+@container (max-width: 270px) {
+  :root:not([data-window-mode="fullscreen"]) .library-heading {
+    height: calc(var(--toolbar-height, 52px) + var(--control-size) + var(--space-2));
+    padding-block-start: var(--toolbar-height, 52px);
+    padding-inline-start: var(--space-3);
+  }
+}

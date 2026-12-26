@@ -23,7 +23,8 @@ export function asidePassages(state: SessionState): AsidePassage[] {
   const passages = state.metadata.threads
     .filter(
       (thread) =>
-        !identities.has(thread.id) && asideVisible(state, thread),
+        !(thread.kind === "suggestion" && identities.has(thread.id)) &&
+        asideVisible(state, thread),
     )
     .map((thread) => {
       const proposal = [...state.metadata.proposals]

@@ -200,3 +200,42 @@ pub fn validate_tool(method: &str, parameters: &Value) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_custom_agent_providers_and_optional_reply_message_id() {
+        let document_id = Uuid::new_v4().to_string();
+        assert!(validate_tool(
+            "agent_connect",
+            &json!({
+                "documentId": document_id,
+                "provider": "antigravity",
+                "sessionId": "thread-123",
+                "label": "Antigravity"
+            })
+        )
+        .is_ok());
+        assert!(validate_tool(
+            "agent_connect",
+            &json!({
+                "documentId": document_id,
+                "provider": "invalid:provider",
+                "sessionId": "thread-123"
+            })
+        )
+        .is_err());
+
+        let request_id = Uuid::new_v4().to_string();
+        assert!(validate_tool(
+            "conversation_reply",
+            &json!({
+                "requestId": request_id,
+                "content": "Done."
+            })
+        )
+        .is_ok());
+    }
+}

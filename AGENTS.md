@@ -18,4 +18,4 @@ Exercise the actual desktop app with computer use. Capture and inspect screensho
 
 Verify release criteria from current evidence. Screenshots and successful tool calls alone do not establish functional completion.
 
-Run existing checks and exercise the desktop app. Add tests only when the user asks. Keep prose direct. Do not use em dashes or inline code comments. Use descriptive names.
+Run existing checks and exercise the desktop app. Add focused behavior or regression tests when guarding non-trivial invariants or fixing subtle bugs. Keep prose direct. Do not use em dashes or inline code comments. Use descriptive names.

@@ -7,6 +7,9 @@ import {
   createProposal,
   relocateAnchor,
 } from "./domain";
+import { documentOutline } from "./document-structure";
+import { importDocument, projectDocument } from "./native-document";
+import { serializeDocument } from "./native-export";
 
 describe("annotation anchors", () => {
   test("keeps an exact replacement attached to its new passage", () => {
@@ -149,5 +152,23 @@ describe("proposed edits", () => {
       ),
     ).toThrow("document changed");
     expect(updated.text).toBe("A clear paragraph. More text.");
+  });
+});
+
+describe("markdown headings with inline math", () => {
+  test("imports, outlines, and round-trips headings containing inline LaTeX math", () => {
+    const source =
+      "## 2 Why Naive Training-Time Rotation Fails (and What Breaks $O(d)$)\n\nBody with $x + y$.\n";
+    const document = importDocument(source, "markdown");
+    const projection = projectDocument(document);
+    const outline = documentOutline(document, projection);
+
+    expect(outline).toHaveLength(1);
+    expect(outline[0].level).toBe(2);
+    expect(outline[0].title).toBe(
+      "2 Why Naive Training-Time Rotation Fails (and What Breaks O(d))",
+    );
+    expect(serializeDocument(document, "markdown")).toBe(source);
+    expect(projection.text).toBe(source);
   });
 });

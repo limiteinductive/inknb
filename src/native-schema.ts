@@ -51,7 +51,7 @@ markdownSchema.spec.nodes.forEach((name, specification) => {
 nodes.bullet_list = { ...nodes.bullet_list, content: "list_item*" };
 nodes.ordered_list = { ...nodes.ordered_list, content: "list_item*" };
 nodes.paragraph.whitespace = "pre";
-nodes.heading.whitespace = "pre";
+nodes.heading = { ...nodes.heading, content: "inline*", whitespace: "pre" };
 for (const [name, specification] of Object.entries(
   tableNodes({
     tableGroup: "block",

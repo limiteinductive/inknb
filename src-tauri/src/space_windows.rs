@@ -89,13 +89,8 @@ pub async fn host_request(window: tauri::WebviewWindow, request: Value) -> Resul
         .ok_or("This window cannot send writing requests.")?;
     uuid::Uuid::parse_str(identity).map_err(|error| error.to_string())?;
     let request_id = uuid::Uuid::new_v4().to_string();
-    let (sender, receiver) = tokio::sync::oneshot::channel();
-    window
-        .state::<DesktopState>()
-        .pending
-        .lock()
-        .map_err(|error| error.to_string())?
-        .insert(request_id.clone(), sender);
+    let (_guard, receiver) =
+        crate::control_bridge::PendingGuard::register(window.app_handle(), request_id.clone())?;
     window
         .emit_to(
             "host",
@@ -104,12 +99,6 @@ pub async fn host_request(window: tauri::WebviewWindow, request: Value) -> Resul
         )
         .map_err(|error| error.to_string())?;
     let response = tokio::time::timeout(std::time::Duration::from_secs(25), receiver).await;
-    window
-        .state::<DesktopState>()
-        .pending
-        .lock()
-        .map_err(|error| error.to_string())?
-        .remove(&request_id);
     match response {
         Ok(Ok(result)) => result,
         _ => Err("The document host did not respond. Your window keeps its pending text.".into()),

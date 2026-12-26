@@ -40,8 +40,24 @@ export const agentAnswerSchema = z
     "Keep the aside answer to 100 words. Put longer explanations in details.",
   );
 
+export const agentProviderSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(
+    /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/,
+    "Use letters, numbers, dots, underscores, or hyphens for provider.",
+  );
+
+export function defaultProviderLabel(provider: string): string {
+  if (provider === "codex") return "Codex";
+  if (provider === "claude") return "Claude Code";
+  return provider.slice(0, 1).toUpperCase() + provider.slice(1);
+}
+
 export const agentIdentitySchema = z.object({
-  provider: z.enum(["codex", "claude", "automation"]),
+  provider: agentProviderSchema,
   sessionId: z.string(),
   label: z.string(),
   name: z.string().min(1).max(120).optional(),
@@ -130,7 +146,10 @@ export const threadSchema = z.object({
 });
 
 export const bindingSchema = z.object({
-  provider: z.enum(["codex", "claude"]),
+  provider: agentProviderSchema.refine(
+    (provider) => provider !== "automation",
+    "The automation provider is reserved.",
+  ),
   sessionId: z.string().min(1),
   label: z.string(),
   commandPath: z.string(),
@@ -290,45 +309,48 @@ export const metadataSchema = z
     const defaultAgentId: string | null = metadata.defaultAgentId !== undefined ? metadata.defaultAgentId : (agents.length ? agents[0].id : null);
     if (defaultAgentId && !agents.some((agent) => agent.id === defaultAgentId))
       throw Error("The default agent must be connected.");
-    const threads = [...metadata.threads];
-    const proposals = metadata.proposals.map((proposal) => {
-      const origin = threads.find((thread) => thread.id === proposal.threadId);
+    const referenced = new Set<string>();
+    for (const thread of metadata.threads) {
+      for (const link of thread.links)
+        if (link.documentId === metadata.documentId) referenced.add(link.threadId);
+      for (const message of thread.messages)
+        if (message.continuedIn?.documentId === metadata.documentId)
+          referenced.add(message.continuedIn.threadId);
+    }
+    for (const annotation of metadata.annotations)
+      if (annotation.continuedIn?.documentId === metadata.documentId)
+        referenced.add(annotation.continuedIn.threadId);
+    const merged = new Map<string, string>();
+    for (const thread of metadata.threads) {
       if (
-        !origin ||
-        origin.kind === "suggestion" ||
-        !["pending", "conflict", "superseded"].includes(proposal.status)
+        thread.kind !== "suggestion" ||
+        thread.resolved ||
+        thread.messages.length > 0 ||
+        thread.components.length > 0 ||
+        referenced.has(thread.id)
       )
-        return proposal;
-      threads.push({
-        ...origin,
-        id: proposal.id,
-        kind: "suggestion",
-        anchor: {
-          from: proposal.from,
-          to: proposal.to,
-          quote: proposal.expectedText,
-          before: "",
-          after: "",
-          status: proposal.status === "pending" ? "attached" : "changed",
-        },
-        previewAnchor: null,
-        originalQuote: proposal.expectedText,
-        createdAt: proposal.createdAt,
-        resolved: false,
-        resolution: null,
-        messages: [],
-        components: [],
-        anchorSuggestions: [],
-        links: [
-          {
-            documentId: metadata.documentId,
-            threadId: origin.id,
-            relation: "suggestion_for",
-          },
-        ],
-      });
-      return { ...proposal, threadId: proposal.id };
-    });
+        continue;
+      const parentLink = thread.links.find(
+        (link) =>
+          link.relation === "suggestion_for" &&
+          link.documentId === metadata.documentId,
+      );
+      if (!parentLink) continue;
+      const parent = metadata.threads.find(
+        (candidate) =>
+          candidate.id === parentLink.threadId &&
+          candidate.kind === "discussion" &&
+          !candidate.resolved,
+      );
+      if (!parent) continue;
+      merged.set(thread.id, parent.id);
+    }
+    const threads = metadata.threads.filter((thread) => !merged.has(thread.id));
+    const proposals = metadata.proposals.map((proposal) =>
+      proposal.threadId && merged.has(proposal.threadId)
+        ? { ...proposal, threadId: merged.get(proposal.threadId)! }
+        : proposal,
+    );
     return {
       ...current,
       agents,
@@ -336,14 +358,18 @@ export const metadataSchema = z
       threads,
       proposals,
       requests: metadata.requests.map((request) => {
-        if (request.trigger.kind !== "proposal_stale") return request;
-        const proposalId = request.trigger.proposalId;
-        return {
-          ...request,
-          threadId:
-            proposals.find((proposal) => proposal.id === proposalId)
-              ?.threadId ?? request.threadId,
-        };
+        if (request.trigger.kind === "proposal_stale") {
+          const proposalId = request.trigger.proposalId;
+          return {
+            ...request,
+            threadId:
+              proposals.find((proposal) => proposal.id === proposalId)
+                ?.threadId ?? request.threadId,
+          };
+        }
+        return request.threadId && merged.has(request.threadId)
+          ? { ...request, threadId: merged.get(request.threadId)! }
+          : request;
       }),
       version: 14 as const,
       agentAccess:
@@ -453,6 +479,10 @@ export function threadActivity(
     ...(thread.links.length ? { links: thread.links } : {}),
     ...(thread.resolution ? { resolution: thread.resolution } : {}),
   });
+}
+
+export function proposalAnchorKey(proposalId: string): string {
+  return `proposal:${proposalId}`;
 }
 
 export interface TextChange {

@@ -77,7 +77,15 @@ export function planAutomation(
       if (!proposal || before?.status === proposal.status) return thread;
       if (proposal.status === "undone")
         return { ...thread, resolved: false, resolution: null };
-      if (!["applied", "rejected", "withdrawn"].includes(proposal.status)) return thread;
+      if (
+        !["applied", "rejected", "withdrawn"].includes(proposal.status) ||
+        next.proposals.some(
+          (candidate) =>
+            candidate.threadId === thread.id &&
+            ["pending", "conflict"].includes(candidate.status),
+        )
+      )
+        return thread;
       return {
         ...thread,
         resolved: true,
@@ -91,6 +99,67 @@ export function planAutomation(
           actor: proposal.withdrawal ? agentAttribution(proposal.withdrawal.agent) : actor,
           createdAt: new Date().toISOString(),
           lastMessageId: thread.messages.at(-1)?.id ?? null,
+        },
+      };
+    }),
+  };
+  next = {
+    ...next,
+    threads: next.threads.map((thread) => {
+      if (thread.kind !== "discussion") return thread;
+      const related = new Set([thread.id]);
+      for (const candidate of next.threads)
+        if (
+          candidate.links.some(
+            (link) =>
+              link.relation === "suggestion_for" &&
+              link.documentId === next.documentId &&
+              link.threadId === thread.id,
+          )
+        )
+          related.add(candidate.id);
+      const proposals = next.proposals.filter(
+        (proposal) => proposal.threadId && related.has(proposal.threadId),
+      );
+      const undone = proposals.some(
+        (proposal) =>
+          proposal.status === "undone" &&
+          previous.proposals.find((candidate) => candidate.id === proposal.id)
+            ?.status === "applied",
+      );
+      if (
+        undone &&
+        thread.resolved &&
+        thread.resolution?.outcome === "done" &&
+        thread.resolution.lastMessageId === (thread.messages.at(-1)?.id ?? null)
+      )
+        return { ...thread, resolved: false, resolution: null };
+      const applied = proposals.some((proposal) => {
+        if (proposal.status !== "applied") return false;
+        const before = previous.proposals.find(
+          (candidate) => candidate.id === proposal.id,
+        );
+        return before !== undefined && before.status !== "applied";
+      });
+      const latest = thread.messages.at(-1);
+      if (
+        !applied ||
+        actor !== "You" ||
+        thread.resolved ||
+        draftThreadIds.includes(thread.id) ||
+        (latest?.author === "agent" && latest.status === "working") ||
+        conversationBlocker(next, thread, "done")
+      )
+        return thread;
+      return {
+        ...thread,
+        resolved: true,
+        resolution: {
+          reason: "Suggestion applied.",
+          outcome: "done" as const,
+          actor,
+          createdAt: new Date().toISOString(),
+          lastMessageId: latest?.id ?? null,
         },
       };
     }),

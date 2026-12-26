@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { asideReferenceSchema, decisionOptionSchema } from "./domain";
+import {
+  agentProviderSchema,
+  asideReferenceSchema,
+  decisionOptionSchema,
+} from "./domain";
 import { sourceFormatSchema } from "./native-schema";
 import { previewBuildSchema } from "./preview-model";
 import {
@@ -254,8 +258,9 @@ export const toolSchemas = {
   agent_connect: z
     .object({
       documentId: z.string().uuid(),
-      provider: z.enum(["codex", "claude"]),
+      provider: agentProviderSchema,
       sessionId: z.string().trim().min(1),
+      label: z.string().trim().min(1).max(120).optional(),
       commandPath: z.string().startsWith("/").optional(),
       name: z.string().trim().min(1).max(120).optional(),
       role: z.string().trim().max(120).optional(),
@@ -309,7 +314,7 @@ export const toolSchemas = {
         requestId: z.string().uuid().optional(),
         threadId: z.string().uuid().optional(),
         documentId: z.string().uuid().optional(),
-        messageId: z.string().uuid(),
+        messageId: z.string().uuid().optional(),
         content: z.string().min(1),
         details: z.string().min(1).optional(),
         awaitingHuman: z.boolean().optional(),
@@ -770,13 +775,13 @@ export const toolDescriptions = {
   document_open:
     "Open a local UTF-8 document. Other documents retain their live buffers and drafts.",
   requests_list:
-    "Read all unanswered human and maintenance work, including delivered requests. Handle every human message assigned to you before ending your turn. Each message has its own requestId. Transport delivery is not an answer. permission reflects the current document access. Inspect trigger.kind. Source reviews use source_review. Stale suggestions use edit_propose with replaces. Detached anchors use anchor_suggest.",
+    "Read all unanswered human and maintenance work, including delivered requests and matching active or failing hookConsumers. Handle every human message assigned to you before ending your turn. Each message has its own requestId. Transport delivery is not an answer. permission reflects the current document access. Inspect trigger.kind. Source reviews use source_review. Stale suggestions use edit_propose with replaces. Detached anchors use anchor_suggest.",
   agent_connect:
-    "Register your external agent session for the document you just read. Handle setup yourself when the human asks you to join. Codex should run the bundled inknb connect --name <session name> --role <role> command from its own shell to use its current CODEX_THREAD_ID. Other agents supply their own sessionId. Choose a concise session name and role for the current task. Reconnect to update them. Use an empty role to clear it. Pending asides send automatically. Connection grants no prose edit permission. Retrying never resends delivered or answered requests.",
+    "Register your external agent session for the document you just read. Handle setup yourself when the human asks you to join. Codex should run the bundled inknb connect --name <session name> --role <role> command from its own shell to use its current CODEX_THREAD_ID. Other providers supply their own provider name, sessionId, and optional display label. Choose a concise session name and role for the current task. Reconnect to update them. Use an empty role to clear it. Pending asides send automatically. Connection grants no prose edit permission. Retrying never resends delivered or answered requests.",
   conversation_reply:
-    "Reply to a human request by requestId, or continue an agent-created aside by threadId. Supply documentId when targeting a thread. Outstanding human requests require requestId. Replies never change prose. Returns pendingRequests with every unanswered human message assigned to you in this aside, including messages sent while you worked. Continue handling them before ending your turn. Reply by each requestId; one reply never answers other requests. Set awaitingHuman true when asking for a human choice. Reuse the same messageId when retrying. Set status working for acknowledgements and progress. Set status complete only after finishing all work and creating any suggestions. Complete replies close automatically when no human choice or suggestion is pending. To continue work in another aside, create it first and pass continuedIn; the original closes with a link. Working replies keep the request active and allow a final reply later. Keep the answer to 100 words. Put longer Markdown explanations in details. Details open in the full response reader and never enter the manuscript.",
+    "Reply to a human request by requestId, or continue an agent-created aside by threadId. Supply documentId when targeting a thread. Outstanding human requests require requestId. Replies never change prose. Supply a UUID messageId for idempotent retries, or omit it to generate one. Returns pendingRequests with every unanswered human message assigned to you in this aside, including messages sent while you worked. Continue handling them before ending your turn. Reply by each requestId; one reply never answers other requests. Set awaitingHuman true when asking for a human choice. Set status working for acknowledgements and progress. Set status complete only after finishing all work and creating any suggestions. Complete replies close automatically when no human choice or suggestion is pending. To continue work in another aside, create it first and pass continuedIn; the original closes with a link. Working replies keep the request active and allow a final reply later. Keep the answer to 100 words. Put longer Markdown explanations in details. Details open in the full response reader and never enter the manuscript.",
   edit_propose:
-    "Suggest an exact text change for human acceptance. Follow document_read.native.authoring for structural changes. Supply annotationId, threadId from annotation_create, or an existing requestId. The suggestion has its own aside at the target passage, linked to the originating discussion. Returns its threadId and reference. The discussion keeps its location. Use replaces with the previous proposalId to atomically replace a pending or outdated suggestion in the same discussion. The old version becomes superseded and cannot be accepted. Keep the returned suggestion threadId. Do not create a second suggestion and link it as superseding the old one. Requires current revision and expectedText. No edit access is needed. Supply annotationId to act directly on a queued annotation. A discussion is created only for annotation_create. Suggestions link back to the annotation.",
+    "Suggest an exact text change for human acceptance. Follow document_read.native.authoring for structural changes. Supply annotationId, threadId from annotation_create, or an existing requestId. When targeting a discussion, the suggestion belongs directly to that thread while targeting its own passage in the document. Accepting the final pending suggestion closes the thread when no human question, working status, or unsent draft remains. Returns its threadId and reference. The discussion keeps its location. Use replaces with the previous proposalId to atomically replace a pending or outdated suggestion in the same discussion. The old version becomes superseded and cannot be accepted. Do not create a second suggestion and link it as superseding the old one. Requires current revision and expectedText. No edit access is needed. Supply annotationId to act directly on a queued annotation. A discussion is created only for annotation_create. Standalone annotation suggestions link back to the annotation.",
   edit_withdraw:
     "Withdraw a pending or outdated suggestion without changing manuscript text. Supply its proposalId from aside_read or document_read and a concrete reason. A connected agent is required; document edit access is not. Preserves suggestion history and records agent attribution. Repeating the same withdrawal is safe. Applied, rejected, undone, and superseded suggestions cannot be withdrawn. Correct applied prose with a new suggestion.",
   edit_apply:

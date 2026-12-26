@@ -65,16 +65,24 @@ Stream events as one JSON object per line:
 
 ```sh
 inknb watch --after 0
-inknb watch --document DOCUMENT_UUID --after 120
+inknb watch --document DOCUMENT_UUID --after 120 --kinds request.created
 ```
 
-Run an external executable for each event:
+Send filtered events directly to an HTTP webhook with bounded exponential backoff and optional HMAC-SHA256 signing:
 
 ```sh
-inknb hook --consumer my-backend -- /absolute/path/to/handler argument
+inknb hook --consumer t3-relay --kinds request.created --webhook https://relay.example.test/webhook --secret-env HOOK_SECRET
 ```
 
-The handler receives one event on standard input. Exit status zero acknowledges it. A failure leaves it unacknowledged and retries it. The runner reconnects after an app restart. Stop it with the normal process controls in its external environment.
+Or run an external executable (absolute path or `$PATH` binary) for each matching event:
+
+```sh
+inknb hook --consumer my-backend --kinds request.created -- python3 /path/to/handler.py
+```
+
+The webhook transport sends `Content-Type: application/json`, `User-Agent: inknb-hook/<version>`, `X-Inknb-Event-Id`, `X-Inknb-Event-Kind`, and `X-Inknb-Consumer`. Supply `--secret` or `--secret-env` to include an HMAC-SHA256 signature (`--signature-header`, `--signature-prefix`, `--signature-encoding hex|base64`). Pass `--mark-delivered` to acknowledge `request.created` delivery in the app after a successful relay.
+
+Executable hooks receive one event on standard input. Exit status zero acknowledges it. Failures retry with bounded exponential backoff (`--initial-backoff-ms`, `--max-backoff-ms`) and report live consumer status to the app so failing hooks surface in `requests_list`, the Agents panel, aside receipts, and Activity. Supply `--max-retries <N>` (and optional `--dead-letter <path>`) to dead-letter events after `N` retries and continue processing later events. The runner reconnects after an app restart. Stop it with the normal process controls in its external environment.
 
 An interrupted handler can receive the same event again. Commit external side effects idempotently by event ID before returning success. A hook executes only the program supplied on its command line. Document text cannot configure executable hooks.
 

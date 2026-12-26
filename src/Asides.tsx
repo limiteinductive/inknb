@@ -10,7 +10,9 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
+import { failingConsumerForRequest, hookConsumers } from "./consumers";
 import {
   Button,
   Tooltip,
@@ -276,14 +278,27 @@ const Composer = memo(function Composer({
 
 const DeliveryReceipt = memo(function DeliveryReceipt({ request, named = false }: { request: AgentRequest; named?: boolean }) {
   const recipient = useAsideSelector(state => request.binding ?? defaultAgent(state.metadata));
+  const documentId = useAsideSelector(state => state.metadata.documentId);
+  const consumers = useSyncExternalStore(hookConsumers.subscribe, hookConsumers.getSnapshot);
+  const failingHook = request.state === "pending"
+    ? failingConsumerForRequest(consumers, documentId, request.id)
+    : null;
+  const failed = request.state === "failed" || Boolean(failingHook);
+  const detail = request.state === "failed"
+    ? request.error
+    : failingHook?.error
+      ? `${failingHook.name}: ${failingHook.error}${failingHook.attempts > 1 ? ` (attempt ${failingHook.attempts})` : ""}`
+      : null;
   const label = request.state === "failed"
     ? "Not sent"
-    : request.state === "sending"
-      ? "Sending"
-      : request.state === "pending"
-        ? recipient ? "Queued" : "Saved"
-        : request.state === "delivered" ? "Sent" : "Replied";
-  const Icon = request.state === "failed"
+    : failingHook
+      ? "Hook failing"
+      : request.state === "sending"
+        ? "Sending"
+        : request.state === "pending"
+          ? recipient ? "Queued" : "Saved"
+          : request.state === "delivered" ? "Sent" : "Replied";
+  const Icon = failed
     ? CircleAlert
     : request.state === "sending"
       ? Send
@@ -291,15 +306,15 @@ const DeliveryReceipt = memo(function DeliveryReceipt({ request, named = false }
         ? Clock3
         : request.state === "delivered" ? Check : CheckCheck;
   return (
-    <div className={`delivery ${request.state}`}>
+    <div className={`delivery ${failed ? "failed" : request.state}`}>
       <span className="delivery-receipt" role="status">
         <Icon size={14} strokeWidth={1.6} aria-hidden="true" />
         {named ? `${agentAttribution(recipient)}: ${label}` : label}
       </span>
-      {request.state === "failed" && request.error && (
+      {failed && detail && (
         <details className="inspection">
           <summary>Details</summary>
-          <p>{request.error}</p>
+          <p>{detail}</p>
         </details>
       )}
     </div>
