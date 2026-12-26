@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getVersion, sendableSteps } from "prosemirror-collab";
 import { z } from "zod";
-import { activity } from "./activity";
+import { activity, hostUnavailable } from "./activity";
 import { shareValue } from "./snapshot-sharing";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { inspectInterface, actOnInterface } from "./ui-control";
@@ -125,11 +125,14 @@ class WindowWorkspace implements DocumentHost {
     );
     await getCurrentWindow().listen(
       "inknb-window-close",
-      () => void this.close().catch((error) => this.fail(error)),
+      () =>
+        void this.close().catch((error) =>
+          activity.report(this.state.activeId, "save", error),
+        ),
     );
     await getCurrentWindow().listen<string>("inknb-quit-error", (event) => {
       document.documentElement.inert = false;
-      this.fail(event.payload);
+      activity.report(this.state.activeId, "save", event.payload);
     });
     await getCurrentWindow().onFocusChanged((event) => {
       if (event.payload) void invoke("space_window_focused");
@@ -280,7 +283,7 @@ class WindowWorkspace implements DocumentHost {
             for (const [documentId, session] of this.sessions) {
               const current = session.getSnapshot();
               if (current.error || current.dirty || current.pendingSource) continue;
-              activity.clear(documentId, "error", "The document host did not respond. Your window keeps its pending text.");
+              activity.clear(documentId, "save", hostUnavailable);
             }
           });
           if (snapshot.activityKey !== null)
@@ -439,18 +442,23 @@ class WindowWorkspace implements DocumentHost {
         ],
       }));
     if (typeof selected !== "string") return;
-    const result = z
-      .object({ documentId: z.string().uuid() })
-      .passthrough()
-      .parse(
-        await this.request({
-          kind: "library",
-          method: "document_open",
-          parameters: { path: selected },
-        }),
-      );
-    await this.refresh();
-    await this.activate(result.documentId);
+    try {
+      const result = z
+        .object({ documentId: z.string().uuid() })
+        .passthrough()
+        .parse(
+          await this.request({
+            kind: "library",
+            method: "document_open",
+            parameters: { path: selected },
+          }),
+        );
+      await this.refresh();
+      await this.activate(result.documentId);
+      activity.clear(null, "open");
+    } catch (error) {
+      activity.report(null, "open", error);
+    }
   }
   async flush(): Promise<void> {
     for (const session of this.sessions.values()) await session.flush();

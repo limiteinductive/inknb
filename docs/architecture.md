@@ -349,7 +349,7 @@ Human aside messages show compact delivery receipts. Saved requests have no reci
 
 Resolved asides stay outside the document's inline and margin layouts. Saved expansion, unread state, and selection do not override resolution. History retains the conversation and its reopen action. Unread completed replies remain in Notifications until read.
 
-Operation failures appear through the toolbar's Activity control. Its attention state uses the same control bounds and badge. A synchronized document with no pending writing clears its host timeout. Recovery matches the stored failure message before clearing it.
+Notifications ask for attention only when the user can act: writing that is not saved, a problem with a document's file, a document that cannot open, a failed page build, or an undelivered request. Other operation failures stay in the list without a badge, warning icon, or native alert. The toolbar's Activity control always opens the list. Issues use plain wording and keep the original error under Technical details. Each app start clears issues from earlier runs. Issues that still apply are reported again. A synchronized document with no pending writing clears its host timeout. Recovery matches the stored failure message before clearing it.
 
 Passage edits retain their mapped discussion anchors without a repair banner. Changed or detached passages retain their original quote in a collapsed disclosure. The aside menu provides manual relocation to selected text. Proposal conflicts determine whether an edit suggestion is outdated.
 ## Aside reading

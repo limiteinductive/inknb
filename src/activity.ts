@@ -29,6 +29,31 @@ const pageSchema = z.object({
   hasMore: z.boolean(),
   backgroundNotifications: z.boolean(),
 });
+export type IssueCategory = "save" | "error" | "external" | "open";
+export const issueText: Record<IssueCategory, { title: string; body: string }> = {
+  save: {
+    title: "Your latest writing isn't saved",
+    body: "It's still in the app. Keep the app open and try saving again.",
+  },
+  external: {
+    title: "There's a problem with this document's file",
+    body: "It may have been changed, moved, or deleted outside the app. Your text is still here.",
+  },
+  open: {
+    title: "Couldn't open a document",
+    body: "It may have been moved, or contain something the app can't read.",
+  },
+  error: {
+    title: "Something didn't work",
+    body: "If you were in the middle of something, try it again.",
+  },
+};
+export const issueFor = (kind: string) =>
+  kind in issueText ? issueText[kind as IssueCategory] : null;
+const issueKey = (category: IssueCategory) =>
+  category === "error" || category === "open" ? category : "file";
+export const hostUnavailable =
+  "The document host did not respond. Your window keeps its pending text.";
 export const activityTrigger = createRef<HTMLButtonElement>();
 
 class ActivityStore {
@@ -85,7 +110,8 @@ class ActivityStore {
         this.update({
           ...page,
           unread: page.unread + issues.filter((item) => !item.read).length,
-          attention: page.attention + issues.length,
+          attention:
+            page.attention + issues.filter((item) => item.attention).length,
           pending: [
             ...issues,
             ...page.pending.filter((item) => !this.issues.has(item.key)),
@@ -109,11 +135,13 @@ class ActivityStore {
   }
   report(
     documentId: string | null,
-    category: "save" | "error" | "external",
+    category: IssueCategory,
     error: unknown,
   ): void {
     const detail = error instanceof Error ? error.message : String(error);
-    const key = `${documentId ?? "00000000-0000-0000-0000-000000000000"}:${category === "error" ? "error" : "file"}`;
+    if (detail === hostUnavailable) category = "save";
+    const quiet = category === "error";
+    const key = `${documentId ?? "00000000-0000-0000-0000-000000000000"}:${issueKey(category)}`;
     if (
       this.state.pending.some(
         (item) =>
@@ -132,17 +160,12 @@ class ActivityStore {
       decisionId: null,
       messageId: null,
       kind: category,
-      attention: true,
-      title:
-        category === "save"
-          ? "Could not save the document"
-          : category === "external"
-            ? "Document files need attention"
-            : "An operation needs attention",
+      attention: !quiet,
+      title: issueText[category].title,
       detail,
       occurredAt: new Date().toISOString(),
       cursor: 0,
-      read: false,
+      read: quiet,
       resolved: false,
     };
     const previous = this.state.pending.find((item) => item.key === key);
@@ -152,12 +175,18 @@ class ActivityStore {
         item,
         ...this.state.pending.filter((previous) => previous.key !== key),
       ],
-      unread: this.state.unread + (previous && !previous.read ? 0 : 1),
+      unread:
+        this.state.unread +
+        Number(!quiet) -
+        Number(previous !== undefined && !previous.read),
       items: [
         item,
         ...this.state.items.filter((previous) => previous.key !== key),
       ],
-      attention: this.state.attention + (previous?.attention ? 0 : 1),
+      attention:
+        this.state.attention +
+        Number(!quiet) -
+        Number(previous?.attention ?? false),
     });
     void invoke("activity_issue", {
       documentId,
@@ -177,10 +206,10 @@ class ActivityStore {
   }
   clear(
     documentId: string | null,
-    category: "save" | "error" | "external",
+    category: IssueCategory,
     expectedMessage?: string,
   ): void {
-    const key = `${documentId ?? "00000000-0000-0000-0000-000000000000"}:${category === "error" ? "error" : "file"}`;
+    const key = `${documentId ?? "00000000-0000-0000-0000-000000000000"}:${issueKey(category)}`;
     if (
       !this.state.pending.some(
         (item) =>

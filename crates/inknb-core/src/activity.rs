@@ -59,7 +59,7 @@ impl EventStore {
             .map(serde_json::to_string)
             .transpose()
             .map_err(|error| error.to_string())?;
-        let mut statement = self.connection.prepare("SELECT content,read,resolved FROM notification_inbox WHERE (?1 IS NULL OR cursor<?1 OR (cursor=?1 AND identity>?2)) AND (?3 IS NULL OR document IS NULL OR document IN (SELECT value FROM json_each(?3))) ORDER BY cursor DESC,identity LIMIT 101").map_err(|error| error.to_string())?;
+        let mut statement = self.connection.prepare("SELECT content,read,resolved FROM activity_inbox WHERE (?1 IS NULL OR cursor<?1 OR (cursor=?1 AND identity>?2)) AND (?3 IS NULL OR document IS NULL OR document IN (SELECT value FROM json_each(?3))) ORDER BY cursor DESC,identity LIMIT 101").map_err(|error| error.to_string())?;
         let rows = statement
             .query_map(
                 params![query.before_cursor, query.before_key, scope],
@@ -84,7 +84,7 @@ impl EventStore {
         let has_more = items.len() > 100;
         items.truncate(100);
         let mut pending = Vec::new();
-        let mut statement = self.connection.prepare("SELECT content,read FROM notification_inbox WHERE (?1 IS NULL OR document IS NULL OR document IN (SELECT value FROM json_each(?1))) ORDER BY cursor DESC,identity").map_err(|error|error.to_string())?;
+        let mut statement = self.connection.prepare("SELECT content,read FROM activity_inbox WHERE (?1 IS NULL OR document IS NULL OR document IN (SELECT value FROM json_each(?1))) ORDER BY cursor DESC,identity").map_err(|error|error.to_string())?;
         let rows = statement
             .query_map(params![scope], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
@@ -154,6 +154,11 @@ impl EventStore {
         Ok(())
     }
 
+    pub fn clear_previous_issues(&self) -> Result<(), String> {
+        self.connection.execute("UPDATE activities SET read=1,resolved=1 WHERE json_extract(content,'$.kind') IN ('save','error','external','open')", []).map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
     pub fn activity_issue(
         &mut self,
         document_id: Option<Uuid>,
@@ -162,10 +167,13 @@ impl EventStore {
         occurred_at: &str,
         expected_message: Option<&str>,
     ) -> Result<(), String> {
-        if !["save", "error", "external"].contains(&category) {
+        if !["save", "error", "external", "open"].contains(&category) {
             return Err("Unsupported activity issue.".into());
         }
-        let key_kind = if category == "error" { "error" } else { "file" };
+        let key_kind = match category {
+            "error" | "open" => category,
+            _ => "file",
+        };
         let key = format!("{}:{key_kind}", document_id.unwrap_or(Uuid::nil()));
         let previous: Option<(String, bool, bool)> = self
             .connection
@@ -386,7 +394,7 @@ impl EventStore {
         if !enabled {
             return Ok(Vec::new());
         }
-        let mut statement=self.connection.prepare("SELECT content FROM notification_inbox WHERE (?1 OR json_extract(content,'$.kind')!='decision') AND read=0 AND notification_cursor>0 ORDER BY cursor").map_err(|error|error.to_string())?;
+        let mut statement=self.connection.prepare("SELECT content FROM activity_inbox WHERE (?1 OR json_extract(content,'$.kind')!='decision') AND read=0 AND notification_cursor>0 ORDER BY cursor").map_err(|error|error.to_string())?;
         let rows = statement
             .query_map(params![decisions_enabled], |row| row.get::<_, String>(0))
             .map_err(|error| error.to_string())?;
@@ -405,5 +413,51 @@ impl EventStore {
             )
             .map_err(|error| error.to_string())?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(store: &EventStore) -> ActivityPage {
+        store
+            .read_activity(&ActivityQuery {
+                document_ids: None,
+                before_cursor: None,
+                before_key: None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn only_actionable_issues_raise_attention_and_none_survive_a_new_run() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = EventStore::open(directory.path()).unwrap();
+        let time = "2026-01-01T00:00:00Z";
+        store
+            .activity_issue(None, "error", "Internal failure", time, None)
+            .unwrap();
+        let quiet = read(&store);
+        assert_eq!(
+            (quiet.pending.len(), quiet.unread, quiet.attention),
+            (1, 0, 0)
+        );
+        for category in ["save", "open"] {
+            store
+                .activity_issue(Some(Uuid::new_v4()), category, "Failure", time, None)
+                .unwrap();
+        }
+        let raised = read(&store);
+        assert_eq!(
+            (raised.pending.len(), raised.unread, raised.attention),
+            (3, 2, 2)
+        );
+        store.clear_previous_issues().unwrap();
+        assert!(read(&store).pending.is_empty());
+        store
+            .activity_issue(None, "error", "Internal failure", time, None)
+            .unwrap();
+        assert_eq!(read(&store).pending.len(), 1);
     }
 }

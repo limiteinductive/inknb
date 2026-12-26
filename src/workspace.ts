@@ -424,7 +424,7 @@ export class DocumentLibrary implements DocumentHost {
           });
           this.register(session, entry);
         } catch (error) {
-          this.fail(error);
+          activity.report(entry.id, "open", error);
         }
       }
       for (const recovery of recoveries) {

@@ -669,7 +669,7 @@ export class DocumentSession extends DocumentReader {
         this.recoveryTimer = setTimeout(() => {
           this.recoveryTimer = undefined;
           if (this.activeTransaction) return;
-          void this.recover().catch((error) => this.fail(error));
+          void this.recover().catch((error) => this.failSave(error));
         }, 0);
       }
       if (this.state.path && this.state.preferences.autosave) {
@@ -700,6 +700,11 @@ export class DocumentSession extends DocumentReader {
 
   private recoverThrough(targetGeneration = this.generation): Promise<void> {
     return this.recover(targetGeneration);
+  }
+
+  private failSave(error: unknown): void {
+    activity.report(this.state.metadata.documentId, "save", error);
+    this.fail(error);
   }
 
   async recover(targetGeneration?: number): Promise<void> {
@@ -770,7 +775,12 @@ export class DocumentSession extends DocumentReader {
       .catch(() => undefined)
       .then(async () => {
         for (let attempt = 0; attempt < 3; attempt += 1) {
-          await this.reconcileFile();
+          try {
+            await this.reconcileFile();
+          } catch (error) {
+            activity.report(this.state.metadata.documentId, "external", error);
+            throw error;
+          }
           if (!this.state.dirty) return;
           const epoch = this.state.epoch;
           const documentId = this.state.metadata.documentId;
@@ -1551,7 +1561,7 @@ export class DocumentSession extends DocumentReader {
       if (this.state.dirty && this.recoveredGeneration < this.generation) {
         this.pendingEvents.push(accessEvent);
         this.advanceGeneration();
-        void this.recover().catch((error) => this.fail(error));
+        void this.recover().catch((error) => this.failSave(error));
       } else {
         void invoke("publish_events", { events: [accessEvent] }).catch(
           (error) => this.fail(error),
@@ -2422,7 +2432,7 @@ export class DocumentSession extends DocumentReader {
             this.recoveryTimer = setTimeout(() => {
               this.recoveryTimer = undefined;
               if (this.activeTransaction) return;
-              void this.recover().catch((error) => this.fail(error));
+              void this.recover().catch((error) => this.failSave(error));
             }, 0);
           }
           if (

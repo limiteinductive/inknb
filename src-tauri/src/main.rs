@@ -78,6 +78,9 @@ fn main() {
         .into_iter()
         .find(|argument| !argument.starts_with('-'));
     let events = EventStore::open(&directory).expect("The automation journal could not be opened.");
+    events
+        .clear_previous_issues()
+        .expect("The previous notifications could not be cleared.");
     let configuration = ConfigurationStore::open(&directory)
         .expect("The ink and butter configuration could not be opened.");
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());

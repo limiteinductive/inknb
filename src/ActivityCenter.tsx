@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { activity, activityTrigger } from "./activity";
+import { activity, activityTrigger, issueFor } from "./activity";
 import type { ActivityItem } from "./activity";
 import { workspace } from "./window-workspace";
 import { SessionContext } from "./use-session";
@@ -47,10 +47,7 @@ export function ActivityButton({ remote = false }: { remote?: boolean }) {
             ? void invoke("activity_show").catch((error) =>
                 activity.report(null, "error", error),
               )
-            : activity.update({
-                open: !state.open,
-                targetKey: critical?.key ?? null,
-              })
+            : activity.update({ open: !state.open })
         }
       >
         {critical ? (
@@ -205,6 +202,7 @@ export default function ActivityCenter() {
     state.pending.find((item) => item.key === selected?.key) ??
     state.items.find((item) => item.key === selected?.key) ??
     selected;
+  const issue = latest ? issueFor(latest.kind) : null;
   useEffect(() => {
     if (state.open && session && thread && !completed) {
       void workspace.activate(session.getSnapshot().metadata.documentId).catch(error => workspace.fail(error));
@@ -323,9 +321,19 @@ export default function ActivityCenter() {
             ) : (
               <>
                 <h2>{latest?.title}</h2>
-                {latest?.detail && (
+                {issue ? (
+                  <>
+                    <p className="activity-message">{issue.body}</p>
+                    {latest?.detail && (
+                      <details className="activity-discussion">
+                        <summary>Technical details</summary>
+                        <p className="activity-message">{latest.detail}</p>
+                      </details>
+                    )}
+                  </>
+                ) : latest?.detail ? (
                   <p className="activity-message">{latest.detail}</p>
-                )}
+                ) : null}
               </>
             )}
             <div className="activity-actions">
@@ -426,7 +434,7 @@ export default function ActivityCenter() {
                     Retry delivery
                   </Button>
                 )}
-              {selected.documentId &&
+              {selected.documentId && selected.kind !== "open" &&
                 library.documents.some(
                   (entry) => entry.id === selected.documentId,
                 ) && (
@@ -443,11 +451,11 @@ export default function ActivityCenter() {
                     Open document
                   </Button>
                 )}
-              {selected.kind === "error" && !latest?.resolved && (
+              {issue && ["error", "open"].includes(selected.kind) && !latest?.resolved && (
                 <Button
                   className="text-button"
                   onPress={() => {
-                    activity.clear(selected.documentId, "error");
+                    activity.clear(selected.documentId, selected.kind === "open" ? "open" : "error");
                     session?.update({ error: null });
                     if (!session) workspace.update({ error: null });
                   }}
@@ -488,9 +496,9 @@ export default function ActivityCenter() {
                         ? workspace.documentTitle(item.documentId)
                         : "ink and butter"}
                     </span>
-                    {item.detail && (
+                    {(issueFor(item.kind)?.body ?? item.detail) && (
                       <span className="activity-item-preview">
-                        {item.detail}
+                        {issueFor(item.kind)?.body ?? item.detail}
                       </span>
                     )}
                     <time dateTime={item.occurredAt}>

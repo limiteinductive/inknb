@@ -173,7 +173,7 @@ impl EventStore {
              CREATE TABLE IF NOT EXISTS activity_dismissals (identity TEXT PRIMARY KEY,cursor INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS activity_preferences (identity INTEGER PRIMARY KEY CHECK(identity=1),enabled INTEGER NOT NULL);
              INSERT OR IGNORE INTO activity_preferences(identity,enabled) VALUES(1,0);
-             CREATE VIEW IF NOT EXISTS notification_inbox AS
+             CREATE VIEW IF NOT EXISTS activity_inbox AS
              WITH candidates AS (
                 SELECT *,
                   CASE WHEN json_extract(content,'$.kind') IN ('reply','question','suggestion')
@@ -182,7 +182,7 @@ impl EventStore {
                 FROM activities
                 WHERE resolved=0
                   AND NOT EXISTS(SELECT 1 FROM activity_dismissals WHERE identity=activities.identity AND cursor>=activities.cursor)
-                  AND (json_extract(content,'$.kind') IN ('question','reply','suggestion','decision','source','anchor')
+                  AND (json_extract(content,'$.kind') IN ('question','reply','suggestion','decision','source','anchor','error')
                     OR json_extract(content,'$.attention')=1)
              ), ranked AS (
                 SELECT *,
@@ -486,6 +486,7 @@ impl EventStore {
                 "operation.failed" | "operation.recovered" => {
                     resolved = event.kind == "operation.recovered";
                     let category = payload["category"].as_str().unwrap_or("error");
+                    read = category == "error";
                     (
                         category,
                         String::new(),
@@ -494,21 +495,28 @@ impl EventStore {
                                 if resolved {
                                     "Document saved"
                                 } else {
-                                    "Could not save the document"
+                                    "Your latest writing isn't saved"
                                 }
                             }
                             "external" => {
                                 if resolved {
                                     "File change handled"
                                 } else {
-                                    "Document files need attention"
+                                    "There's a problem with this document's file"
+                                }
+                            }
+                            "open" => {
+                                if resolved {
+                                    "Document opened"
+                                } else {
+                                    "Couldn't open a document"
                                 }
                             }
                             _ => {
                                 if resolved {
                                     "Issue cleared"
                                 } else {
-                                    "An operation needs attention"
+                                    "Something didn't work"
                                 }
                             }
                         }
@@ -544,7 +552,7 @@ impl EventStore {
                     .map(Uuid::parse_str)
                     .transpose()
                     .map_err(|error| error.to_string())?,
-                attention: ["save", "error", "external"].contains(&kind)
+                attention: ["save", "external", "open"].contains(&kind)
                     || (kind == "delivery" && payload["state"] == "failed")
                     || (kind == "preview" && payload["build"]["status"] == "failed"),
                 kind: kind.into(),
