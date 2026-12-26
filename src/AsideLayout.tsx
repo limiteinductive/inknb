@@ -34,7 +34,7 @@ export default function AsideLayout({
   const documentViewport = useRef<HTMLDivElement>(null);
   const drag = useRef<{ start: number; width: number } | null>(null);
   const [width, setWidth] = useState(window.innerWidth);
-  const minimumWidth = 320;
+  const minimumWidth = 280;
   const minimumProse = Math.min(480, state.preferences.line_width);
   const maximumWidth = Math.max(
     minimumWidth,

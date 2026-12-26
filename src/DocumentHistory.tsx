@@ -1,3 +1,4 @@
+import { formatMoment } from "./dates";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, DialogTrigger } from "react-aria-components";
 import { ArrowLeft, History, X } from "lucide-react";
@@ -250,7 +251,7 @@ export default function DocumentHistory({
                 {current?.kind === "revision" && (
                   <p className="history-detail-heading">
                     {current.actor} ·{" "}
-                    {new Date(current.createdAt).toLocaleString()}
+                    {formatMoment(current.createdAt)}
                   </p>
                 )}
                 {revision && rendered && difference ? (
@@ -371,7 +372,7 @@ export default function DocumentHistory({
                     {item.kind === "aside"
                       ? `${item.thread.resolved ? "Resolved" : asideOutdated(state.metadata, item.thread) ? "Outdated" : "Open"} · `
                       : ""}
-                    {new Date(item.createdAt).toLocaleString()}
+                    {formatMoment(item.createdAt)}
                   </span>
                 </Button>
               ))}
@@ -411,9 +412,6 @@ export default function DocumentHistory({
                   {loading ? "Loading…" : "Earlier changes"}
                 </Button>
               )}
-              <p className="history-coverage">
-                Text revisions are recorded from this update onward.
-              </p>
             </PanelBody>
           </>
         )}

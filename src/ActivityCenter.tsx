@@ -13,6 +13,7 @@ import { SessionContext } from "./use-session";
 import { Conversation } from "./Asides";
 import { importDocument } from "./native-document";
 import { sourceFormat } from "./native-schema";
+import { formatMoment } from "./dates";
 import { renderChange } from "./change-display";
 import PanelPopover, { PanelBody, PanelEmpty } from "./PanelPopover";
 import "./activity.css";
@@ -491,24 +492,21 @@ export default function ActivityCenter() {
                   </span>
                   <span className="activity-item-text">
                     <strong>{item.title}</strong>
-                    <span>
-                      {item.documentId
-                        ? workspace.documentTitle(item.documentId)
-                        : "ink and butter"}
-                    </span>
                     {(issueFor(item.kind)?.body ?? item.detail) && (
                       <span className="activity-item-preview">
                         {issueFor(item.kind)?.body ?? item.detail}
                       </span>
                     )}
-                    <time dateTime={item.occurredAt}>
-                      {new Date(item.occurredAt).toLocaleString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}
-                    </time>
+                    <span className="activity-item-meta">
+                      <span>
+                        {item.documentId
+                          ? workspace.documentTitle(item.documentId)
+                          : "ink and butter"}
+                      </span>
+                      <time dateTime={item.occurredAt}>
+                        {formatMoment(item.occurredAt)}
+                      </time>
+                    </span>
                   </span>
                   <ChevronRight size={14} aria-hidden="true" />
                 </Button>
@@ -530,11 +528,8 @@ export default function ActivityCenter() {
                 <span className="switch-track">
                   <span />
                 </span>
-                macOS notifications
+                Notify me when the app is in the background
               </Switch>
-              <span className="activity-alert-hint">
-                Only when the app is in the background.
-              </span>
             </footer>
           </>
         )}

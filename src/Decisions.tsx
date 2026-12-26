@@ -10,6 +10,7 @@ import { agentAttribution } from "./domain";
 import { useAsideSession, useAsideSelector, sameFields } from "./use-session";
 import { workspace } from "./window-workspace";
 import { ResponseBody } from "./AgentResponse";
+import { formatMoment } from "./dates";
 import type { AsideDraft } from "./images";
 import { invoke } from "@tauri-apps/api/core";
 import { PanelModal, PanelBody, PanelEmpty } from "./PanelPopover";
@@ -127,7 +128,7 @@ function DecisionBody({ decision, path, draft, onDraft, onAnswer, onError }: { d
                     {decision.answer.text}
                   </p>
                   <time dateTime={decision.answer.createdAt}>
-                    {new Date(decision.answer.createdAt).toLocaleString()}
+                    {formatMoment(decision.answer.createdAt)}
                   </time>
                 </>
               )}

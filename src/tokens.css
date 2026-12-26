@@ -39,6 +39,8 @@
   --text-heading-height: 20px;
   --text-section-size: 16px;
   --text-section-height: 24px;
+  --text-page-size: 24px;
+  --text-page-height: 32px;
   --weight-medium: 500;
   --weight-heading: 600;
   --reading-heading-1-size: 2.25em;
@@ -89,6 +91,8 @@
   --line: #d9d8d0;
   --line-soft: #e8e6df;
   --hover: #eae8e0;
+  --control-fill: #eeece3;
+  --control-fill-hover: #e5e2d8;
   --accent: #334b9c;
   --on-accent: #fafbff;
   --accent-wash: #e0e6f5;
@@ -156,6 +160,8 @@
   --line: #414958;
   --line-soft: #343c4a;
   --hover: #363e4d;
+  --control-fill: #323a49;
+  --control-fill-hover: #3c4556;
   --accent: #a0b5fb;
   --on-accent: #1b294d;
   --accent-wash: #303e65;

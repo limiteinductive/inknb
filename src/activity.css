@@ -105,10 +105,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.activity-item-text time {
-  color: var(--faint);
-  font-size: 11px;
-  line-height: 16px;
+.activity-item-text > .activity-item-meta {
+  display: flex;
+  gap: var(--space-3);
+}
+.activity-item-meta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.activity-item-meta > time {
+  flex-shrink: 0;
 }
 .activity-footer {
   padding: var(--space-3) var(--panel-inset);
@@ -188,12 +194,6 @@
   -webkit-box-orient: vertical;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.activity-alert-hint {
-  display: block;
-  margin-block-start: var(--space-2);
-  color: var(--faint);
-  font-size: var(--text-detail-size);
 }
 .activity-dismiss-all {
   color: var(--muted);

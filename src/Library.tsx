@@ -1,6 +1,6 @@
 import { shortcutTooltip } from "./shortcuts";
 import SpaceMenu from "./SpaceMenu";
-import { ProjectLink } from "./ProjectPage";
+import { ProjectLinks } from "./ProjectPage";
 import Pomodoro from "./Pomodoro";
 import { ActivityButton } from "./ActivityCenter";
 import IconButton from "./IconButton";
@@ -64,9 +64,7 @@ function DocumentRow({
     setRenaming(true);
   }
   const documentIcon = (
-    <span className="document-symbol" aria-hidden="true">
-      <FileText size={15} strokeWidth={1.5} />
-    </span>
+    <FileText size={15} strokeWidth={1.5} aria-hidden="true" />
   );
   return (
     <>
@@ -343,9 +341,6 @@ export default function Library({
                     }
                   >
                     <span className="document-label">{node.title}</span>
-                    <span className="document-count" aria-hidden="true">
-                      {documentCount}
-                    </span>
                   </Button>
                 </>
               ) : result ? (
@@ -485,7 +480,7 @@ export default function Library({
                 <Plus size={13} />
               </Button>
           </div>
-          <ProjectLink onNavigate={onNavigate} />
+          <ProjectLinks onNavigate={onNavigate} />
           <div className="library-document-list">
             <LibrarySelection />
             <Tree
@@ -516,9 +511,18 @@ export default function Library({
             </Tree>
           </div>
           {!documents.length && (
-            <p className="library-empty">
-              No documents here yet.
-            </p>
+            <Button
+              className="text-button library-empty"
+              onPress={() =>
+                void workspace
+                  .newDocument()
+                  .then(() => onNavigate?.())
+                  .catch((error) => workspace.fail(error))
+              }
+            >
+              <Plus size={15} strokeWidth={1.5} aria-hidden="true" />
+              Write your first note
+            </Button>
           )}
         </section>
       </div>

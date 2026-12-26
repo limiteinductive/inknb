@@ -1,9 +1,15 @@
 import { useSyncExternalStore, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Button, Checkbox } from "react-aria-components";
-import { Check, ListChecks } from "lucide-react";
+import { BookOpenCheck, Check, ListChecks, Plus } from "lucide-react";
+import { formatDay, isPastDay } from "./dates";
 import IconButton from "./IconButton";
-import type { HumanProjectAction, ProjectAside, ProjectTask } from "./project";
+import type {
+  HumanProjectAction,
+  Project,
+  ProjectAside,
+  ProjectTask,
+} from "./project";
 import { workspace } from "./window-workspace";
 
 function act(action: HumanProjectAction): Promise<void> {
@@ -13,15 +19,20 @@ function act(action: HumanProjectAction): Promise<void> {
     .catch((error) => workspace.fail(error));
 }
 
-function finishOnEnter(event: KeyboardEvent<HTMLInputElement>): void {
+function finishOnEnter(
+  event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+): void {
   if (event.nativeEvent.isComposing) return;
   if (event.key === "Escape")
     event.currentTarget.value = event.currentTarget.defaultValue;
-  if (event.key === "Enter" || event.key === "Escape")
+  if (event.key === "Enter" || event.key === "Escape") {
+    event.preventDefault();
     event.currentTarget.blur();
+  }
 }
 
 function TaskRow({ task }: { task: ProjectTask }) {
+  const overdue = !task.done && task.due !== null && isPastDay(task.due);
   return (
     <>
       <Checkbox
@@ -35,26 +46,36 @@ function TaskRow({ task }: { task: ProjectTask }) {
       >
         <Check size={12} strokeWidth={2.4} aria-hidden="true" />
       </Checkbox>
-      <input
-        key={`title:${task.title}`}
-        className="project-field project-title"
-        aria-label="Task"
-        defaultValue={task.title}
-        data-done={task.done || undefined}
-        onKeyDown={finishOnEnter}
-        onBlur={(event) => {
-          const title = event.currentTarget.value.trim();
-          if (title === task.title) return;
-          void act(
-            title
-              ? { kind: "task-update", id: task.id, patch: { title } }
-              : { kind: "task-remove", id: task.id },
-          );
-        }}
-      />
+      <span className="project-title" data-value={task.title} data-done={task.done || undefined}>
+        <textarea
+          key={`title:${task.title}`}
+          className="project-field"
+          aria-label="Task"
+          rows={1}
+          defaultValue={task.title}
+          onInput={(event) => {
+            event.currentTarget.parentElement!.dataset.value =
+              event.currentTarget.value;
+          }}
+          onKeyDown={(event) => {
+            finishOnEnter(event);
+            event.currentTarget.parentElement!.dataset.value =
+              event.currentTarget.value;
+          }}
+          onBlur={(event) => {
+            const title = event.currentTarget.value.trim().replace(/\s*\n\s*/g, " ");
+            if (title === task.title) return;
+            void act(
+              title
+                ? { kind: "task-update", id: task.id, patch: { title } }
+                : { kind: "task-remove", id: task.id },
+            );
+          }}
+        />
+      </span>
       <input
         key={`hours:${task.hours}`}
-        className="project-field project-boxed project-hours"
+        className="project-field project-filled project-hours"
         aria-label={`My hours: ${task.title}`}
         inputMode="decimal"
         defaultValue={task.hours ?? ""}
@@ -70,20 +91,25 @@ function TaskRow({ task }: { task: ProjectTask }) {
             void act({ kind: "task-update", id: task.id, patch: { hours } });
         }}
       />
-      <input
-        key={`due:${task.due}`}
-        className="project-field project-boxed project-due"
-        aria-label={`Due: ${task.title}`}
-        type="date"
-        defaultValue={task.due ?? ""}
-        data-empty={!task.due || undefined}
-        onKeyDown={finishOnEnter}
-        onBlur={(event) => {
-          const due = event.currentTarget.value || null;
-          if (due !== task.due)
-            void act({ kind: "task-update", id: task.id, patch: { due } });
-        }}
-      />
+      <span
+        className="project-due project-filled"
+        data-overdue={overdue || undefined}
+      >
+        <span aria-hidden="true">{task.due ? formatDay(task.due) : ""}</span>
+        <input
+          key={`due:${task.due}`}
+          className="project-field"
+          aria-label={`Due${overdue ? ", overdue" : ""}: ${task.title}`}
+          type="date"
+          defaultValue={task.due ?? ""}
+          onKeyDown={finishOnEnter}
+          onBlur={(event) => {
+            const due = event.currentTarget.value || null;
+            if (due !== task.due)
+              void act({ kind: "task-update", id: task.id, patch: { due } });
+          }}
+        />
+      </span>
     </>
   );
 }
@@ -108,7 +134,7 @@ function Aside({ aside }: { aside: ProjectAside }) {
         </p>
       ))}
       <input
-        className="project-field project-boxed"
+        className="project-field project-filled"
         aria-label="Reply"
         placeholder="Reply"
         value={reply}
@@ -130,126 +156,182 @@ function Aside({ aside }: { aside: ProjectAside }) {
   );
 }
 
-export default function ProjectPage() {
+const levels = [
+  "Unaware",
+  "Heard of it",
+  "Can follow",
+  "With help",
+  "Independently",
+  "Edge cases",
+];
+
+function OpenAsides({ asides, target }: { asides: ProjectAside[]; target: string }) {
+  return asides
+    .filter((aside) => aside.targetId === target && !aside.resolved)
+    .map((aside) => <Aside key={aside.id} aside={aside} />);
+}
+
+function Tasks({ project: { tasks, asides } }: { project: Project }) {
+  return (
+    <ul aria-label="Tasks">
+      {tasks.length > 0 && (
+        <li className="project-columns project-row" aria-hidden="true">
+          <span />
+          <span>My hours</span>
+          <span>Due</span>
+        </li>
+      )}
+      {tasks.map((task) => (
+        <li key={task.id}>
+          <div className="project-row">
+            <TaskRow task={task} />
+          </div>
+          <OpenAsides asides={asides} target={task.id} />
+        </li>
+      ))}
+      <li>
+        <label className="project-new project-filled">
+          <Plus size={16} strokeWidth={1.6} aria-hidden="true" />
+          <input
+            className="project-field"
+            aria-label="Add a task"
+            placeholder="Add a task"
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                return;
+              const input = event.currentTarget;
+              const title = input.value.trim();
+              if (!title) return;
+              void workspace
+                .request({
+                  kind: "project",
+                  action: { kind: "task-add", title },
+                })
+                .then(() => {
+                  input.value = "";
+                })
+                .catch((error) => workspace.fail(error));
+            }}
+          />
+        </label>
+        {!tasks.length && (
+          <p className="project-hint">Your agents can read the tasks you write here.</p>
+        )}
+      </li>
+    </ul>
+  );
+}
+
+function Understanding({ project: { topics, asides } }: { project: Project }) {
+  const checked = topics.some((topic) => topic.level !== null);
+  return (
+    <>
+      {!checked && (
+        <p className="project-hint">
+          {topics.length
+            ? "None of these has been checked yet."
+            : "Your agents add topics here and record how well you understand each one."}
+        </p>
+      )}
+      <ul aria-label="Topics">
+        {topics.map((topic) => (
+          <li key={topic.id}>
+            <div className="project-row">
+              <span className="project-topic">{topic.title}</span>
+              {topic.level !== null && (
+                <span className="project-level" aria-hidden="true">
+                  {[1, 2, 3, 4, 5].map((step) => (
+                    <i
+                      key={step}
+                      data-reached={step <= topic.level! || undefined}
+                    />
+                  ))}
+                </span>
+              )}
+              {checked && (
+                <span className="project-value">
+                  {topic.level === null ? "Not checked" : levels[topic.level]}
+                </span>
+              )}
+            </div>
+            <OpenAsides asides={asides} target={topic.id} />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function useProject() {
   const state = useSyncExternalStore(
     workspace.subscribe,
     workspace.getSnapshot,
   );
-  const space = state.spaceRegistry?.spaces.find(
+  const project = state.spaceRegistry?.spaces.find(
     (space) => space.id === state.spaceId,
-  );
-  if (!space) return null;
-  const { tasks, topics, asides } = space.project;
-  const asidesFor = (identity: string) =>
-    asides
-      .filter((aside) => aside.targetId === identity && !aside.resolved)
-      .map((aside) => <Aside key={aside.id} aside={aside} />);
+  )?.project;
+  return { project, page: state.projectPage, open: state.activeId === null };
+}
+
+export default function ProjectPage() {
+  const { project, page } = useProject();
+  if (!project) return null;
+  const Content = page === "tasks" ? Tasks : Understanding;
   return (
     <main
       className="project-page"
-      aria-label={`${space.title} workspace`}
+      aria-labelledby="project-heading"
       data-inknb-control="project.page"
       data-inknb-scroll="true"
     >
-      <div
-        className="project-content"
-        data-asides={asides.some((aside) => !aside.resolved) || undefined}
-      >
-        <h1>{space.title}</h1>
-        <ul aria-label="Plan">
-          {tasks.length > 0 && (
-            <li className="project-columns" aria-hidden="true">
-              <div className="project-row">
-                <span />
-                <span>My hours</span>
-                <span>Due</span>
-              </div>
-            </li>
-          )}
-          {tasks.map((task) => (
-            <li key={task.id}>
-              <div className="project-row">
-                <TaskRow task={task} />
-              </div>
-              <div className="project-asides">{asidesFor(task.id)}</div>
-            </li>
-          ))}
-          <li>
-            <div className="project-row">
-              <input
-                className="project-field project-title project-new"
-                aria-label="Add a task"
-                placeholder="Add a task"
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" || event.nativeEvent.isComposing)
-                    return;
-                  const input = event.currentTarget;
-                  const title = input.value.trim();
-                  if (!title) return;
-                  void workspace
-                    .request({
-                      kind: "project",
-                      action: { kind: "task-add", title },
-                    })
-                    .then(() => {
-                      input.value = "";
-                    })
-                    .catch((error) => workspace.fail(error));
-                }}
-              />
-            </div>
-          </li>
-        </ul>
-        {topics.length > 0 && (
-          <ul aria-label="Topic levels">
-            {topics.map((topic) => (
-              <li key={topic.id}>
-                <div className="project-row">
-                  <span className="project-topic">{topic.title}</span>
-                  <span className="project-level" aria-hidden="true">
-                    {[1, 2, 3, 4, 5].map((step) => (
-                      <i
-                        key={step}
-                        data-reached={step <= (topic.level ?? 0) || undefined}
-                      />
-                    ))}
-                  </span>
-                  <span className="project-value">
-                    {topic.level === null
-                      ? "not checked"
-                      : `level ${topic.level}`}
-                  </span>
-                </div>
-                <div className="project-asides">{asidesFor(topic.id)}</div>
-              </li>
-            ))}
-          </ul>
-        )}
+      <div className="project-content">
+        <h1 id="project-heading">
+          {page === "tasks" ? "Tasks" : "Understanding"}
+        </h1>
+        <Content project={project} />
       </div>
     </main>
   );
 }
 
-export function ProjectLink({ onNavigate }: { onNavigate?: () => void }) {
-  const state = useSyncExternalStore(
-    workspace.subscribe,
-    workspace.getSnapshot,
-  );
+export function ProjectLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const { project, page: current, open } = useProject();
   return (
-    <Button
-      className="project-link"
-      data-selected={state.activeId === null || undefined}
-      aria-current={state.activeId === null ? "page" : undefined}
-      data-inknb-control="project.open"
-      onPress={() => {
-        workspace.showProject();
-        onNavigate?.();
-      }}
-    >
-      <span className="document-symbol" aria-hidden="true">
-        <ListChecks size={15} strokeWidth={1.5} />
-      </span>
-      <span>Workspace</span>
-    </Button>
+    <nav aria-label="Project">
+      {([
+        { page: "tasks", label: "Tasks", icon: ListChecks },
+        { page: "understanding", label: "Understanding", icon: BookOpenCheck },
+      ] as const).map(({ page, label, icon: Icon }) => {
+        const selected = open && current === page;
+        const targets = new Set(
+          project?.[page === "tasks" ? "tasks" : "topics"].map(({ id }) => id),
+        );
+        const waiting =
+          project?.asides.filter(
+            (aside) => !aside.resolved && targets.has(aside.targetId),
+          ).length ?? 0;
+        return (
+          <Button
+            key={page}
+            className="project-link"
+            aria-label={waiting ? `${label}, ${waiting} open` : label}
+            aria-current={selected ? "page" : undefined}
+            data-inknb-control={`project.${page}`}
+            onPress={() => {
+              workspace.showProject(page);
+              onNavigate?.();
+            }}
+          >
+            <Icon size={15} strokeWidth={1.5} aria-hidden="true" />
+            <span>{label}</span>
+            {waiting > 0 && (
+              <span className="count-badge" aria-hidden="true">
+                {waiting}
+              </span>
+            )}
+          </Button>
+        );
+      })}
+    </nav>
   );
 }

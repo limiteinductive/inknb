@@ -41,7 +41,7 @@ export default function Pomodoro() {
             .catch((error) => workspace.fail(error))
         }
       >
-        {running ? "Stop" : "Start"}
+        {running ? "Stop timer" : "Start timer"}
       </Button>
     </div>
   );

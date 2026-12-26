@@ -30,6 +30,8 @@ export const compactLibraryWidth = 980;
 
 type CommandSurface = "commands" | "project-search" | "agents" | "decisions" | "resources" | "history";
 
+export type ProjectPageName = "tasks" | "understanding";
+
 class WindowWorkspace implements DocumentHost {
   private state: Library & {
     decisions: DocumentDecision[];
@@ -41,6 +43,7 @@ class WindowWorkspace implements DocumentHost {
     preferences: Preferences;
     profile: string | null;
     commandSurface: CommandSurface | null;
+    projectPage: ProjectPageName;
   } = {
     decisions: [],
     version: 2,
@@ -62,6 +65,7 @@ class WindowWorkspace implements DocumentHost {
     preferences: defaultPreferences,
     profile: null,
     commandSurface: null,
+    projectPage: "tasks",
   };
   readonly sessions = new Map<string, WindowDocument>();
   private documentViews = new Map<string, DocumentViewState>();
@@ -308,7 +312,7 @@ class WindowWorkspace implements DocumentHost {
   };
 
   update(
-    patch: Partial<Library> & { ready?: boolean; error?: string | null; commandSurface?: CommandSurface | null },
+    patch: Partial<Library> & { ready?: boolean; error?: string | null; commandSurface?: CommandSurface | null; projectPage?: ProjectPageName },
   ): void {
     this.state = { ...this.state, ...patch };
     for (const listener of this.listeners) listener();
@@ -658,9 +662,9 @@ class WindowWorkspace implements DocumentHost {
       };
     return result;
   }
-  showProject(): void {
+  showProject(page: ProjectPageName): void {
     this.beforeNavigation();
-    this.update({ activeId: null });
+    this.update({ activeId: null, projectPage: page });
     void this.refresh().catch((error) => this.fail(error));
   }
   async activate(identity: string): Promise<void> {

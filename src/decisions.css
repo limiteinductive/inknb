@@ -60,14 +60,14 @@
   padding: var(--space-2) var(--space-3);
   text-align: left;
   border-radius: var(--radius-control);
-  border: 1px solid var(--line);
-  background: transparent;
+  border: 0;
+  background: var(--control-fill);
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 .decision-options > button:hover {
-  background: var(--hover);
+  background: var(--control-fill-hover);
 }
 .decision-options > button > span:first-child {
   display: flex;
@@ -86,7 +86,8 @@
 .decision-card textarea {
   width: 100%;
   box-sizing: border-box;
-  resize: vertical;
+  resize: none;
+  field-sizing: content;
   font: inherit;
   color: inherit;
   background: transparent;
@@ -127,8 +128,14 @@
   }
 }
 
-.decision-list-entry {
-  margin: 0 0 var(--space-4);
+.decision-list-entry + .decision-list-entry {
+  margin-block-start: var(--space-8);
+}
+.decision-list-entry .decision-card {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
 }
 .decision-document-link {
   margin: 0 0 var(--space-2);
@@ -137,4 +144,7 @@
 .decision-note {
   font: var(--aside-text-size)/1.55 var(--interface-font);
   color: var(--ink);
+}
+.decision-card textarea::placeholder {
+  color: var(--placeholder);
 }
