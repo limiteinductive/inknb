@@ -1,4 +1,4 @@
-import { toolRouting } from "./tool-contract";
+import { toolRouting, toolSchemas } from "./tool-contract";
 import { consumersForRequest, hookConsumers, matchingConsumers } from "./consumers";
 import { searchDocuments } from "./document-search";
 import { invoke } from "@tauri-apps/api/core";
@@ -814,6 +814,41 @@ class AppHost {
     return result;
   }
 
+  private async importPdf({
+    spaceId,
+    path,
+    title,
+  }: {
+    spaceId: string;
+    path: string;
+    title: string;
+  }): Promise<unknown> {
+    const { documentIds } = this.spaces.space(spaceId);
+    const assigned = new Set(
+      this.spaces.getSnapshot().spaces.flatMap((space) => space.documentIds),
+    );
+    const { documentId, alreadyImported } = await this.documents.importPdf(
+      path,
+      title,
+      (identity) => documentIds.includes(identity) || !assigned.has(identity),
+    );
+    const space = this.spaces.space(spaceId);
+    this.spaces.update(space.id, {
+      ...space,
+      documentIds: [...new Set([...space.documentIds, documentId])],
+    });
+    await this.persist();
+    await invoke("host_changed");
+    const { metadata } = this.documents.sessions.get(documentId)!.getSnapshot();
+    return {
+      documentId,
+      spaceId,
+      title: this.documents.documentTitle(documentId),
+      path: metadata.preview?.path,
+      alreadyImported,
+    };
+  }
+
   private async control(method: string, parameters: unknown, agentId?: string): Promise<unknown> {
     if (method === "application_quit")
       return this.request("host", { kind: "quit" });
@@ -915,7 +950,7 @@ class AppHost {
           metadata.documentId,
           "request.created",
         );
-        return metadata.requests.filter((request) => request.state !== "answered" && request.binding && `${request.binding.provider}:${request.binding.sessionId}` === agentId).map((request) => ({ ...request, documentId: metadata.documentId, thread: metadata.threads.find((thread) => thread.id === request.threadId), annotation: metadata.annotations.find(annotation => request.trigger.kind === "annotation" && annotation.id === request.trigger.annotationId), permission: session.agentAccess, hookConsumers: consumersForRequest(consumers, request.id) }));
+        return metadata.requests.filter((request) => request.state !== "answered" && request.binding && `${request.binding.provider}:${request.binding.sessionId}` === agentId).map((request) => ({ ...request, documentId: metadata.documentId, thread: metadata.threads.find((thread) => thread.id === request.threadId), preview: metadata.preview ?? undefined, annotation: metadata.annotations.find(annotation => request.trigger.kind === "annotation" && annotation.id === request.trigger.annotationId), permission: session.agentAccess, hookConsumers: consumersForRequest(consumers, request.id) }));
       });
     }
     if (method === "spaces_read")
@@ -1048,6 +1083,10 @@ class AppHost {
         parameters: source,
       });
     }
+    if (method === "paper_import")
+      return this.importPdf(
+        toolSchemas.paper_import.parse({ ...source, spaceId: requestedSpace }),
+      );
     if (method === "document_create" || method === "document_open") {
       const spaceId =
         z.string().uuid().optional().parse(requestedSpace) ??

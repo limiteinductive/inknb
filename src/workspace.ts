@@ -5,7 +5,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { z } from "zod";
 import { asideRequestSchema } from "./aside-actions";
-import { previewActionSchema, previewAnchorSchema } from "./preview-model";
+import {
+  pdfFileSchema,
+  previewActionSchema,
+  previewAnchorSchema,
+  previewInfoSchema,
+  previewReference,
+} from "./preview-model";
 import {
   anchorSchema,
   configurationSchema,
@@ -585,8 +591,12 @@ export class DocumentLibrary implements DocumentHost {
   async newDocument(
     format: SourceFormat = "markdown",
     text = "",
+    metadata: Partial<Metadata> = {},
   ): Promise<DocumentSession> {
     const session = new DocumentSession(this);
+    session.update({
+      metadata: { ...session.getSnapshot().metadata, ...metadata },
+    });
     const configuration = this.bootstrap;
     session.update({
       ready: true,
@@ -627,6 +637,40 @@ export class DocumentLibrary implements DocumentHost {
     );
     this.activate(session.getSnapshot().metadata.documentId);
     return session;
+  }
+  async importPdf(
+    path: string,
+    title: string,
+    reusable: (documentId: string) => boolean,
+  ): Promise<{ documentId: string; alreadyImported: boolean }> {
+    const file = pdfFileSchema.parse(await invoke("read_pdf", { path }));
+    const existing = this.state.documents.find((entry) => {
+      const state = this.sessions.get(entry.id)?.getSnapshot();
+      return (
+        !entry.trash &&
+        reusable(entry.id) &&
+        state?.text === "" &&
+        state.metadata.preview?.fileHash === file.fileHash
+      );
+    });
+    if (existing) return { documentId: existing.id, alreadyImported: true };
+    const { checkPdf } = await import("./pdf-document");
+    await checkPdf(file.data);
+    const documentId = crypto.randomUUID();
+    const information = previewInfoSchema.parse(
+      await invoke("register_pdf", {
+        documentId,
+        title,
+        path,
+        fileHash: file.fileHash,
+      }),
+    );
+    await this.newDocument("markdown", "", {
+      documentId,
+      preview: previewReference(information),
+    });
+    this.rename(documentId, title);
+    return { documentId, alreadyImported: false };
   }
   async openDocument(path?: string): Promise<void> {
     const reference = path ? parseAsideLink(path) : null;

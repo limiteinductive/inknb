@@ -29,6 +29,7 @@ async function asideRead(
     ...details,
     documentId: reference.documentId,
     thread,
+    preview: context.state.metadata.preview ?? undefined,
     link: asideLink(reference),
     excerpt:
       thread.originalQuote ||
@@ -226,6 +227,7 @@ async function requestsList(
       thread: context.state.metadata.threads.find(
         (thread) => thread.id === request.threadId,
       ),
+      preview: context.state.metadata.preview ?? undefined,
       annotation:
         request.trigger.kind === "annotation"
           ? context.state.metadata.annotations.find(

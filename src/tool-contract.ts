@@ -440,6 +440,13 @@ export const toolSchemas = {
       priority: z.number().finite().optional(),
     })
     .strict(),
+  paper_import: z
+    .object({
+      spaceId: z.string().uuid(),
+      path: z.string().min(1),
+      title: z.string().trim().min(1),
+    })
+    .strict(),
   document_open: z.object({ path: z.string().min(1) }).strict(),
   document_create: withParentInput(
     z
@@ -844,7 +851,7 @@ export const toolDescriptions = {
   preview_read:
     "Read protocol_info.previewGuide. Inspect published and last rendered preview identities, source snapshot, source map, build status, and runtime errors. Omit artifactId for the latest publication.",
   preview_publish:
-    "Publish a complete local PDF or HTML package with inknb-preview.json. Read preview_read first. expectedArtifactId must equal its latest artifact identity, or null for the first publication. Captures immutable files and validates source mappings. Preserves verbatim text and keeps the last rendered preview while loading.",
+    "Publish a complete local PDF or HTML package with inknb-preview.json. Read preview_read first. expectedArtifactId must equal its latest artifact identity, or null for the first publication. Captures immutable files and validates source mappings. Preserves verbatim text and keeps the last rendered preview while loading. A document with no text opens its published preview in the main window, and a new publication replaces it there.",
   preview_build:
     "Report an external preview build as building or failed for its source text hash. Keeps the last rendered output and never starts a compiler inside the app. Successful preview_publish clears the status.",
   component_register:
@@ -909,10 +916,12 @@ export const toolDescriptions = {
     "Set the saved document format independently of its filename. Preserves source text, source selection, and discussions. The change uses the document Undo history. Read document_read.native.format for the current format. Supply the current revision.",
   object_edit:
     "Replace a native object from document_read.native.content. Follow native.authoring for structural changes. Supply its stable identity and the current document revision. Replacement uses type, identity, attributes, text, marks, and content. Requires the current document revision, an agent connection, and edit permission. Uses the document Undo history. Unsupported source objects retain their original source in attributes.original.",
+  paper_import:
+    "Put a local PDF, such as a paper, among a workspace's documents so the human can read it in the main window and start asides on its passages. Use it when the human asks for a paper or needs one to follow the work. spaceId is the workspace. path is the absolute path of a .pdf file of at most 64 MiB, so download a web paper first. title is the document's name. The app keeps its own copy, so the original can move. This works in a workspace with a BOUNDARY document. Importing the same file into the same workspace returns the existing document with alreadyImported true, so a retry is safe. The result is an ordinary document with no text and the PDF as its published preview. path in the result, also document_read metadata.preview.path, is the PDF to read. An aside's previewAnchor holds the passage in quote and its page numbers in target.regions. Write [title](inknb://document/ID) to link the document on the Chat page.",
   document_open:
     "Open a local UTF-8 document. Other documents retain their live buffers and drafts.",
   requests_list:
-    "Read all unanswered human and maintenance work, including delivered requests and matching active or failing hookConsumers. Handle every human message assigned to you before ending your turn. Each message has its own requestId. Transport delivery is not an answer. permission reflects the current document access. Inspect trigger.kind. Source reviews use source_review. Stale suggestions use edit_propose with replaces. Detached anchors use anchor_suggest.",
+    "Read all unanswered human and maintenance work, including delivered requests and matching active or failing hookConsumers. Handle every human message assigned to you before ending your turn. Each message has its own requestId. Transport delivery is not an answer. When thread.previewAnchor is set, the aside is about published output: quote is the passage, target.regions gives PDF page numbers, and preview.path is the file. permission reflects the current document access. Inspect trigger.kind. Source reviews use source_review. Stale suggestions use edit_propose with replaces. Detached anchors use anchor_suggest.",
   agent_connect:
     "Register your external agent session for the document you just read. Handle setup yourself when the human asks you to join. Codex should run the bundled inknb connect --name <session name> --role <role> command from its own shell to use its current CODEX_THREAD_ID. Other providers supply their own provider name, sessionId, and optional display label. Choose a concise session name and role for the current task. Reconnect to update them. Use an empty role to clear it. Pending asides send automatically. Connection grants no prose edit permission. Retrying never resends delivered or answered requests.",
   conversation_reply:
