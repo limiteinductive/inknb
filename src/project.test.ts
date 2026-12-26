@@ -285,13 +285,13 @@ test("limits what agents can put in front of the human", () => {
   expect(applyAgentAction(project, ask(seeds), "planter").asides).toHaveLength(2);
 });
 
-test("keeps at most one unanswered message from the chief of staff", () => {
+test("keeps at most one unanswered message from the coordinator", () => {
   const say = (messageId: string, text: string) =>
     ({ kind: "chat-reply", messageId, text, asks: true }) as const;
   let project = applyHumanAction(empty, { kind: "chat-send", id: soil, text: "Where are we?" });
-  project = applyAgentAction(project, say(bed, "Looking."), "chief");
-  project = applyAgentAction(project, say(seeds, "The bed is ready."), "chief");
+  project = applyAgentAction(project, say(bed, "Looking."), "coordinator");
+  project = applyAgentAction(project, say(seeds, "The bed is ready."), "coordinator");
   expect(project.chat.map(({ text }) => text)).toEqual(["Where are we?", "The bed is ready."]);
   project = applyHumanAction(project, { kind: "chat-send", id: harvest, text: "Good" });
-  expect(applyAgentAction(project, say(bed, "Sowing next."), "chief").chat).toHaveLength(4);
+  expect(applyAgentAction(project, say(bed, "Sowing next."), "coordinator").chat).toHaveLength(4);
 });

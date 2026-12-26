@@ -1,4 +1,4 @@
-"""Wake a T3 Code thread when a workspace needs its chief of staff."""
+"""Wake a T3 Code thread when a workspace needs its coordinator."""
 
 import argparse
 import json

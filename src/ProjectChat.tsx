@@ -6,7 +6,7 @@ import { Composer } from "./ProjectTasks";
 import { perform } from "./ProjectAside";
 import { formatMoment } from "./dates";
 import { workspace } from "./window-workspace";
-import "./project-chief.css";
+import "./project-chat.css";
 
 const recentMessages = 30;
 const firstItems = 6;
@@ -33,7 +33,7 @@ function waitingItems({ tasks, topics, asides }: Project) {
   ];
 }
 
-export default function ProjectChief({ project }: { project: Project }) {
+export default function ProjectChat({ project }: { project: Project }) {
   const [allMessages, setAllMessages] = useState(false);
   const [allItems, setAllItems] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -45,11 +45,11 @@ export default function ProjectChief({ project }: { project: Project }) {
     if (page) page.scrollTop = page.scrollHeight;
   }, [last]);
   return (
-    <div className="chief">
-      <h1 id="project-heading">Chief of staff</h1>
+    <div className="chat">
+      <h1 id="project-heading">Chat</h1>
       {waiting.length > 0 && (
-        <section className="chief-waiting" aria-labelledby="chief-waiting">
-          <h2 id="chief-waiting">Waiting on you</h2>
+        <section className="chat-waiting" aria-labelledby="chat-waiting">
+          <h2 id="chat-waiting">Waiting on you</h2>
           <ul>
             {(allItems ? waiting : waiting.slice(0, firstItems)).map((item) => (
               <li key={item.id}>
@@ -67,7 +67,7 @@ export default function ProjectChief({ project }: { project: Project }) {
           )}
         </section>
       )}
-      <section className="chief-conversation" aria-label="Conversation">
+      <section className="chat-conversation" aria-label="Conversation">
         {messages.length < project.chat.length && (
           <Button className="text-button" onPress={() => setAllMessages(true)}>
             Show earlier messages
@@ -84,9 +84,9 @@ export default function ProjectChief({ project }: { project: Project }) {
             </p>
           ))}
         </div>
-        <div className="chief-composer" ref={end}>
+        <div className="chat-composer" ref={end}>
           <Composer
-            label="Write to your chief of staff"
+            label="Write a message"
             action="Send"
             onSend={(text) => perform({ kind: "chat-send", id: crypto.randomUUID(), text })}
           />

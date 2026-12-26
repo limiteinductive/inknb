@@ -13,10 +13,10 @@
   container-type: inline-size;
   padding: calc(var(--toolbar-height, 52px) + var(--space-2)) var(--space-6) var(--space-8);
 }
-.project-content:is([data-page="tasks"], [data-page="chief"]) {
+.project-content:is([data-page="tasks"], [data-page="chat"]) {
   max-width: 1040px;
 }
-.project-content[data-page="chief"] {
+.project-content[data-page="chat"] {
   min-height: 100%;
   padding-block-end: 0;
   display: grid;
