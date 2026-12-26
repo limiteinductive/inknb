@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   Autocomplete,
   Button,
@@ -12,6 +12,8 @@ import {
   Menu,
   MenuItem,
   TextField,
+  Tooltip,
+  TooltipTrigger,
 } from "react-aria-components";
 import { parseDate } from "@internationalized/date";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -29,6 +31,34 @@ export interface PropertyOption {
 interface PropertyDisplay {
   compact?: boolean;
   shortcut: string;
+}
+
+export function ShortcutTooltip({
+  label,
+  shortcut,
+  placement = "left",
+  children,
+}: {
+  label: string;
+  shortcut: string;
+  placement?: "top" | "left";
+  children: ReactElement;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <TooltipTrigger
+      delay={500}
+      isOpen={open}
+      onOpenChange={(next) =>
+        setOpen(next && !!document.querySelector(`[data-shortcut="${shortcut}"]:hover`))
+      }
+    >
+      {children}
+      <Tooltip className="control-tooltip" offset={7} placement={placement}>
+        {`${label} (${shortcut.toUpperCase()})`}
+      </Tooltip>
+    </TooltipTrigger>
+  );
 }
 
 function PropertyPopover({
@@ -50,17 +80,18 @@ function PropertyPopover({
 }) {
   return (
     <DialogTrigger>
-      <Button
-        className={compact ? "property-chip" : "property-value"}
-        data-shortcut={shortcut}
-        aria-label={value ? `${label}: ${value}` : prompt}
-        data-empty={!value || undefined}
-        data-tone={tone}
-      >
-        <Icon size={compact ? 14 : 16} strokeWidth={1.6} aria-hidden="true" />
-        {(value || !compact) && <span>{value ?? prompt}</span>}
-        {!compact && <kbd aria-hidden="true">{shortcut.toUpperCase()}</kbd>}
-      </Button>
+      <ShortcutTooltip label={label} shortcut={shortcut} placement={compact ? "top" : "left"}>
+        <Button
+          className={compact ? "property-chip" : "property-value"}
+          data-shortcut={shortcut}
+          aria-label={value ? `${label}: ${value}` : prompt}
+          data-empty={!value || undefined}
+          data-tone={tone}
+        >
+          <Icon size={compact ? 14 : 16} strokeWidth={1.6} aria-hidden="true" />
+          <span>{value ?? prompt}</span>
+        </Button>
+      </ShortcutTooltip>
       <MenuPopover label={label}>{children}</MenuPopover>
     </DialogTrigger>
   );

@@ -92,7 +92,7 @@ Asides are at least 280 pixels wide, so they fit beside the text at the default 
 
 Properties appear as an icon and a value, without a field box. An unset property shows a quiet prompt that names the action. `PropertyPicker` opens a searchable menu that accepts typed values, such as a new milestone or a day like "jan 5". Choosing a value applies it at once. The design check rejects native date, time, and color inputs, `datalist`, and `select`.
 
-Single letters act on the focused task row or the open task when no text field has focus: D due date, H hours, M milestone, T topics, B blockers, S status, C new task. Arrow keys or J and K move between tasks, Enter opens one, and Escape returns to the list. A property shows its letter on hover.
+Single letters act on the focused task row or the open task when no text field has focus: D due date, H hours, M milestone, T topics, B blockers, S status, C new task. Arrow keys or J and K move between tasks, Enter opens one, and Escape returns to the list. Tooltips name these letters. A task row shows only the properties that are set. The grouping choice appears once a task has a milestone.
 
 ## Writing commands
 

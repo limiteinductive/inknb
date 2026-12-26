@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowUp,
   BookOpenCheck,
-
   Check,
   ChevronDown,
   ChevronRight,
@@ -20,7 +19,7 @@ import { formatAge, formatMoment, isPastDay } from "./dates";
 import { awaitsHuman, dependents, isFinished, openBlockers, unreviewedSources } from "./project";
 import type { HumanProjectAction, Project, ProjectTask, TaskEvent } from "./project";
 import { act, Aside, perform } from "./ProjectAside";
-import { ChoicePicker, DayPicker } from "./PropertyPicker";
+import { ChoicePicker, DayPicker, ShortcutTooltip } from "./PropertyPicker";
 import { workspace } from "./window-workspace";
 import "./project-tasks.css";
 
@@ -227,9 +226,9 @@ function TaskRow({
   );
 }
 
-function AddTask({ milestone, hint }: { milestone?: string; hint: boolean }) {
+function AddTask({ milestone }: { milestone?: string }) {
   return (
-    <label className="task-add">
+    <label className="task-add" title="Add a task (C)">
       <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
       <input
         aria-label="Add a task"
@@ -250,7 +249,6 @@ function AddTask({ milestone, hint }: { milestone?: string; hint: boolean }) {
             .catch((error) => workspace.fail(error));
         }}
       />
-      {hint && <kbd aria-hidden="true">C</kbd>}
     </label>
   );
 }
@@ -296,7 +294,7 @@ function TaskList({
     <>
       <header className="task-header">
         <h1 id="project-heading">Tasks</h1>
-        {tasks.length > 0 && (
+        {(grouping === "milestone" || tasks.some(({ milestone }) => milestone)) && (
           <div className="task-views" role="group" aria-label="Group tasks by">
             {(["status", "milestone"] as const).map((option) => (
               <Button
@@ -354,7 +352,7 @@ function TaskList({
                   showMilestone={grouping === "status"}
                 />
               ))}
-            {open && group.add && <AddTask milestone={group.milestone} hint={group === groups.find(({ add }) => add)} />}
+            {open && group.add && <AddTask milestone={group.milestone} />}
           </section>
         );
       })}
@@ -544,21 +542,22 @@ function Activity({ task, asides }: { task: ProjectTask } & Pick<Project, "aside
 function StatusMenu({ task, onDelete }: { task: ProjectTask; onDelete: () => void }) {
   return (
     <MenuTrigger>
-      <Button
-        className="property-value"
-        aria-label={`Status: ${statusLabels[task.status]}`}
-        data-shortcut="s"
-      >
-        <StatusIcon task={task} />
-        <span>
-          {task.status === "in-progress"
-            ? `${agentName(task.agentId)} is working`
-            : task.doneBy === "agent"
-              ? "Closed by agents"
-              : statusLabels[task.status]}
-        </span>
-        <kbd aria-hidden="true">S</kbd>
-      </Button>
+      <ShortcutTooltip label="Status" shortcut="s">
+        <Button
+          className="property-value"
+          aria-label={`Status: ${statusLabels[task.status]}`}
+          data-shortcut="s"
+        >
+          <StatusIcon task={task} />
+          <span>
+            {task.status === "in-progress"
+              ? `${agentName(task.agentId)} is working`
+              : task.doneBy === "agent"
+                ? "Closed by agents"
+                : statusLabels[task.status]}
+          </span>
+        </Button>
+      </ShortcutTooltip>
       <Popover className="menu-popover" placement="bottom start" offset={4}>
         <Menu
           className="menu"

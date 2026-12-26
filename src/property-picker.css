@@ -37,17 +37,6 @@
 .property-value > span {
   flex: 1;
 }
-.property-value > kbd {
-  flex: none;
-  min-width: 18px;
-  color: var(--muted);
-  font: var(--text-detail-size)/var(--text-body-height) var(--interface-font);
-  text-align: center;
-  opacity: 0;
-}
-.property-value:is(:hover, [data-focus-visible]) > kbd {
-  opacity: 1;
-}
 .property-chip {
   display: inline-flex;
   align-items: center;

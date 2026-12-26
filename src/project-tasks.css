@@ -128,11 +128,19 @@
   width: 116px;
 }
 .task-chip[data-empty] {
+  pointer-events: none;
+}
+.task-chip[data-empty]:not(:focus-within, :has([aria-expanded="true"])) {
   opacity: 0;
 }
-.task-row:is(:hover, :focus-within) .task-chip,
-.task-chip:has([aria-expanded="true"]) {
-  opacity: 1;
+.task-chip[data-empty]:is(:focus-within, :has([aria-expanded="true"])) {
+  width: auto;
+}
+.project-tasks:not(:has(.task-milestone:not([data-empty]))) .task-milestone:not(:focus-within, :has([aria-expanded="true"])),
+.project-tasks:not(:has(.task-hours:not([data-empty]))) .task-hours:not(:focus-within, :has([aria-expanded="true"])),
+.project-tasks:not(:has(.task-due:not([data-empty]))) .task-due:not(:focus-within, :has([aria-expanded="true"])) {
+  width: 0;
+  overflow: hidden;
 }
 .task-status {
   flex: none;
@@ -196,12 +204,6 @@
 }
 .task-add > input::placeholder {
   color: var(--muted);
-}
-.task-add > kbd {
-  font: var(--text-detail-size)/var(--text-detail-height) var(--interface-font);
-}
-.task-add:focus-within > kbd {
-  visibility: hidden;
 }
 .task-page {
   display: grid;
@@ -424,8 +426,9 @@
   .task-open {
     flex-basis: calc(100% - 80px);
   }
-  .task-chip[data-empty] {
-    display: none;
+  .task-chip[data-empty]:not(:focus-within, :has([aria-expanded="true"])) {
+    width: 0;
+    overflow: hidden;
   }
   .task-chips {
     flex-basis: 100%;
@@ -434,7 +437,7 @@
   .task-chips:has(.task-chip:not([data-empty])) {
     margin-block-end: var(--space-2);
   }
-  .task-chip {
+  .task-chip:not([data-empty]) {
     width: auto;
   }
 }
