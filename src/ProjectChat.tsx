@@ -4,6 +4,7 @@ import { awaitsHuman } from "./project";
 import type { Project } from "./project";
 import { Composer } from "./ProjectTasks";
 import { perform } from "./ProjectAside";
+import { AgentPicker, agentTitle } from "./ProjectAgents";
 import { formatMoment } from "./dates";
 import { workspace } from "./window-workspace";
 import "./project-chat.css";
@@ -39,6 +40,23 @@ export default function ProjectChat({ project }: { project: Project }) {
   const end = useRef<HTMLDivElement>(null);
   const messages = allMessages ? project.chat : project.chat.slice(-recentMessages);
   const waiting = waitingItems(project);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const { agents, chat } = project;
+  const lastSent = chat.filter(({ author }) => author === "human").at(-1)?.to;
+  const recipient =
+    agents.find(({ id }) => id === chosen) ??
+    agents.find(({ id }) => id === lastSent) ??
+    agents.at(0);
+  const heading = (index: number) => {
+    const { author, agentId, to } = messages[index];
+    if (author === "agent")
+      return messages[index - 1]?.agentId === agentId ? null : agentTitle(agentId, agents);
+    const previous = messages
+      .slice(0, index)
+      .filter((message) => message.author === "human")
+      .at(-1);
+    return to && previous && previous.to !== to ? `To ${agentTitle(to, agents)}` : null;
+  };
   const last = project.chat.at(-1)?.id;
   useLayoutEffect(() => {
     const page = end.current?.closest(".project-page");
@@ -74,21 +92,34 @@ export default function ProjectChat({ project }: { project: Project }) {
           </Button>
         )}
         <div role="log">
-          {messages.map((message) => (
-            <p
+          {messages.map((message, index) => (
+            <article
               key={message.id}
               data-author={message.author}
               title={formatMoment(message.createdAt)}
             >
-              {message.text}
-            </p>
+              {agents.length > 1 && heading(index) && <small>{heading(index)}</small>}
+              <p>{message.text}</p>
+            </article>
           ))}
         </div>
         <div className="chat-composer" ref={end}>
           <Composer
             label="Write a message"
             action="Send"
-            onSend={(text) => perform({ kind: "chat-send", id: crypto.randomUUID(), text })}
+            recipient={
+              recipient && (
+                <AgentPicker agents={agents} selected={recipient} onChange={setChosen} />
+              )
+            }
+            onSend={(text) =>
+              perform({
+                kind: "chat-send",
+                id: crypto.randomUUID(),
+                text,
+                to: recipient?.id ?? null,
+              })
+            }
           />
         </div>
       </section>

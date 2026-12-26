@@ -34,9 +34,20 @@
   line-height: 22px;
   white-space: pre-wrap;
 }
-.chat-conversation p[data-author="human"] {
+.chat-conversation article {
+  display: grid;
+  gap: var(--space-1);
+}
+.chat-conversation article > small {
+  color: var(--muted);
+  font-size: var(--text-detail-size);
+}
+.chat-conversation article[data-author="human"] {
   align-self: flex-end;
+  justify-items: end;
   max-width: 85%;
+}
+.chat-conversation article[data-author="human"] > p {
   padding: var(--space-2) var(--space-3);
   background: var(--human-message-surface);
   border-radius: var(--radius-card);

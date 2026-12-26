@@ -334,7 +334,12 @@ class AppHost {
           revision: 0,
           kind: "project.changed",
           occurredAt: new Date().toISOString(),
-          payload: { spaceId, actor, change: action.kind },
+          payload: {
+            spaceId,
+            actor,
+            change: action.kind,
+            ...(action.kind === "chat-send" ? { to: action.to } : {}),
+          },
         },
       ],
     });
@@ -936,6 +941,8 @@ class AppHost {
             project_task_check: "task-check",
             project_chat_reply: "chat-reply",
             project_aside_close: "aside-close",
+            project_agent_join: "agent-join",
+            project_agent_leave: "agent-leave",
           }[method],
           ...(source.kind === undefined ? {} : { asideKind: source.kind }),
         });

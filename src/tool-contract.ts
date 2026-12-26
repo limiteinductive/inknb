@@ -600,6 +600,14 @@ export const toolSchemas = {
       asks: z.boolean(),
     })
     .strict(),
+  project_agent_join: z
+    .object({
+      spaceId: z.string().uuid(),
+      name: z.string().min(1).max(40),
+      role: z.string().max(60),
+    })
+    .strict(),
+  project_agent_leave: z.object({ spaceId: z.string().uuid() }).strict(),
   project_aside_close: z
     .object({ spaceId: z.string().uuid(), asideId: z.string().uuid() })
     .strict(),
@@ -739,7 +747,7 @@ export const toolDescriptions = {
   space_update:
     "Replace a Space title, membership, and home document. Preserves document text, asides, History, and saved window drafts.",
   project_read:
-    "Read a Space's workspace: the human's boundary, tasks, topics, asides, and the shared pomodoro. boundary is the human's BOUNDARY document, which says what they want to review and what agents handle alone. It is null until they write one. Only the human writes tasks. brief gives a task's context and doneWhen says what settles a task. ready means no unfinished task blocks it. A task in review still unblocks the tasks after it, so keep working while results wait for the human. sentBack holds the human's reason for returning a result. redoAfter names a returned task this one was built on. hours is the time the human plans to give a task, not time spent. due is their deadline. An aside of kind note is a message from the human to the agents, so answer it with project_aside_reply. history lists what happened to a task. chat is the human's one conversation with the agent that coordinates the others. A task in checking waits for another agent's project_task_check. check holds the latest verdict, and an unpassed one says what to fix. Read this before planning work, and again after a project.changed event.",
+    "Read a Space's workspace: the human's boundary, tasks, topics, asides, and the shared pomodoro. boundary is the human's BOUNDARY document, which says what they want to review and what agents handle alone. It is null until they write one. Only the human writes tasks. brief gives a task's context and doneWhen says what settles a task. ready means no unfinished task blocks it. A task in review still unblocks the tasks after it, so keep working while results wait for the human. sentBack holds the human's reason for returning a result. redoAfter names a returned task this one was built on. hours is the time the human plans to give a task, not time spent. due is their deadline. An aside of kind note is a message from the human to the agents, so answer it with project_aside_reply. history lists what happened to a task. agents lists the agents the human can write to on the Chat page. chat holds that conversation. to names the agent a message is for. Answer only the messages addressed to you. A task in checking waits for another agent's project_task_check. check holds the latest verdict, and an unpassed one says what to fix. Read this before planning work, and again after a project.changed event.",
   project_task_start:
     "Take a ready task before working on it. topicIds decides who reviews the result, so follow the human's boundary: name the topics the result could change, or pass an empty list when it touches none. A choice the human made on the task takes precedence over yours. Fails when another agent holds the task. Set takeOver only when that agent has stopped. Requires a connected agent.",
   project_task_steps:
@@ -749,7 +757,11 @@ export const toolDescriptions = {
   project_task_check:
     "Check another agent's result in a task with status checking. Open the evidence and compare it with doneWhen, or with the title when doneWhen is null. Pass only what the evidence shows. note says in one sentence what you verified, or what is missing. A failed check returns the task to its agent. Agents cannot check their own results.",
   project_chat_reply:
-    "Write to the human on the Chat page. Only the coordinator, the agent the human chose to direct the others, uses this. Set asks to true when you need an answer, and ask one question at a time. Your message replaces your previous one when the human has not written since, so one unanswered message is the most they ever see. Use a new messageId for each message and reuse it for retries.",
+    "Write to the human on the Chat page. Requires project_agent_join. Write when the human addressed you. Only the coordinator, the agent the human chose to direct the others, also writes unprompted. Set asks to true when you need an answer, and ask one question at a time. Your message replaces your previous one when the human has not written since, so one unanswered message is the most they ever see. Use a new messageId for each message and reuse it for retries.",
+  project_agent_join:
+    "Join a Space's workspace so the human can choose you on the Chat page. callerAgentId is provider:session, where session is the identity your host uses to wake you, such as a T3 Code thread id. Choose a short name and a role that says what you do. Join again to update them. Join only when the human should talk with you directly.",
+  project_agent_leave:
+    "Leave a workspace you joined, so the human no longer sees you as available. Do this when your work there ends.",
   project_aside_close:
     "Close an aside you opened once it is settled or no longer matters.",
   project_topic_set:

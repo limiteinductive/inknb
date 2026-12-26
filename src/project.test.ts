@@ -3,6 +3,7 @@ import {
   agentProjectActionSchema,
   applyAgentAction,
   applyHumanAction,
+  awaitsAnswer,
   openBlockers,
   projectSchema,
   unreviewedSources,
@@ -285,13 +286,36 @@ test("limits what agents can put in front of the human", () => {
   expect(applyAgentAction(project, ask(seeds), "planter").asides).toHaveLength(2);
 });
 
+const join = (name: string) => ({ kind: "agent-join", name, role: "" }) as const;
+
 test("keeps at most one unanswered message from the coordinator", () => {
   const say = (messageId: string, text: string) =>
     ({ kind: "chat-reply", messageId, text, asks: true }) as const;
-  let project = applyHumanAction(empty, { kind: "chat-send", id: soil, text: "Where are we?" });
-  project = applyAgentAction(project, say(bed, "Looking."), "coordinator");
-  project = applyAgentAction(project, say(seeds, "The bed is ready."), "coordinator");
+  const joined = applyAgentAction(empty, join("Neon"), "gemini:1");
+  let project = applyHumanAction(joined, { kind: "chat-send", id: soil, text: "Where are we?", to: null });
+  project = applyAgentAction(project, say(bed, "Looking."), "gemini:1");
+  project = applyAgentAction(project, say(seeds, "The bed is ready."), "gemini:1");
   expect(project.chat.map(({ text }) => text)).toEqual(["Where are we?", "The bed is ready."]);
-  project = applyHumanAction(project, { kind: "chat-send", id: harvest, text: "Good" });
-  expect(applyAgentAction(project, say(bed, "Sowing next."), "coordinator").chat).toHaveLength(4);
+  project = applyHumanAction(project, { kind: "chat-send", id: harvest, text: "Good", to: null });
+  expect(applyAgentAction(project, say(bed, "Sowing next."), "gemini:1").chat).toHaveLength(4);
+});
+
+test("sends each message to one connected agent and keeps agents' messages apart", () => {
+  const reply = (messageId: string, asks: boolean) =>
+    ({ kind: "chat-reply", messageId, text: "Here", asks }) as const;
+  expect(() => applyAgentAction(empty, reply(bed, false), "gemini:1")).toThrow();
+  let project = applyAgentAction(empty, join("Neon"), "gemini:1");
+  project = applyAgentAction(project, join("Digger"), "codex:2");
+  project = applyAgentAction(project, join("Neon 2"), "gemini:1");
+  expect(project.agents.map(({ name }) => name)).toEqual(["Neon 2", "Digger"]);
+  project = applyAgentAction(project, reply(bed, true), "gemini:1");
+  project = applyAgentAction(project, reply(seeds, false), "codex:2");
+  expect(project.chat).toHaveLength(2);
+  expect(awaitsAnswer(project)).toBe(true);
+  project = applyAgentAction(project, { kind: "agent-leave" }, "codex:2");
+  const send = { kind: "chat-send", id: soil, text: "Hello" } as const;
+  expect(() => applyHumanAction(project, { ...send, to: "codex:2" })).toThrow();
+  project = applyHumanAction(project, { ...send, to: "gemini:1" });
+  expect(project.chat.at(-1)?.to).toBe("gemini:1");
+  expect(awaitsAnswer(project)).toBe(false);
 });

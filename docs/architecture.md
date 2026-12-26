@@ -120,7 +120,7 @@ Review never blocks agents. A task in review unblocks the tasks after it, and th
 
 The app limits what agents put in front of the human, because agents can write far more than one person can read. A result holds at most 320 characters and names its evidence as a web address or an absolute path. A new result replaces the previous one. Each task or topic holds one open aside from agents at a time. Asides and messages from agents hold at most 600 characters. In the conversation, an agent's message replaces its previous one until the human writes again. Agents cannot add documents to a Space that has a BOUNDARY document.
 
-The coordinator runs outside the app, like every agent. The Chat page also lists what waits on the human: results to review and asides to answer. `examples/coordinator` holds a brief for the role and a local script that wakes a T3 Code thread after a change.
+Agents join a workspace with a name and a role. The Chat composer lists them by provider, and the human picks who receives a message. Each `project.changed` event for a sent message names that recipient, so an external adapter can wake only that agent. The coordinator runs outside the app, like every agent. The Chat page also lists what waits on the human: results to review and asides to answer. `examples/coordinator` holds a brief for the role and a local script that wakes a T3 Code thread after a change.
 
 The BOUNDARY document in a Space states what the human reviews and what agents handle alone. The Tasks page creates it with two empty sections. Any document in the Space titled BOUNDARY serves, including a `BOUNDARY.md` opened from a repository. `project_read` returns its text. A boundary created here is read-only for agents until the human grants edit access.
 

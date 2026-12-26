@@ -49,12 +49,13 @@ def main():
     cursor = int(arguments.state.read_text()) if arguments.state.exists() else 0
     events = queue.Queue()
     threading.Thread(target=follow, args=(arguments, cursor, events), daemon=True).start()
-    pending = []
-    due = None
-    urgent = False
+    waiting = {}
     while True:
+        moment = min((entry["due"] for entry in waiting.values()), default=None)
         try:
-            event = events.get(timeout=None if due is None else max(0, due - time.monotonic()))
+            event = events.get(
+                timeout=None if moment is None else max(0, moment - time.monotonic())
+            )
         except queue.Empty:
             event = None
         if event:
@@ -62,20 +63,34 @@ def main():
             payload = event["payload"]
             change = payload["change"]
             if payload["spaceId"] == arguments.space and change in URGENT | SETTLED:
-                if REASONS[change] not in pending:
-                    pending.append(REASONS[change])
-                urgent = urgent or change in URGENT
-                due = time.monotonic() + (1 if urgent else arguments.quiet_seconds)
-        if pending and time.monotonic() >= due:
-            message = f"Workspace update: {', '.join(pending)}. Follow your brief."
-            sent = subprocess.run([arguments.t3, "thread", "send", arguments.thread, message])
-            if sent.returncode:
-                due = time.monotonic() + 30
+                recipient = payload.get("to")
+                thread = recipient.split(":", 1)[1] if recipient else arguments.thread
+                entry = waiting.setdefault(
+                    thread, {"reasons": [], "urgent": False, "failures": 0}
+                )
+                if REASONS[change] not in entry["reasons"]:
+                    entry["reasons"].append(REASONS[change])
+                entry["urgent"] = entry["urgent"] or change in URGENT
+                entry["due"] = time.monotonic() + (
+                    1 if entry["urgent"] else arguments.quiet_seconds
+                )
+        for thread, entry in list(waiting.items()):
+            if time.monotonic() < entry["due"]:
                 continue
-            pending = []
-            due = None
-            urgent = False
-        if not pending:
+            message = (
+                f"Workspace update: {', '.join(entry['reasons'])}. "
+                f"Read project_read for space {arguments.space}. "
+                "Answer the human with project_chat_reply. Follow your brief if you have one."
+            )
+            sent = subprocess.run([arguments.t3, "thread", "send", "--", thread, message])
+            if sent.returncode and entry["failures"] < 4:
+                entry["failures"] += 1
+                entry["due"] = time.monotonic() + 30
+                continue
+            if sent.returncode:
+                print(f"Gave up on {thread}: {', '.join(entry['reasons'])}", flush=True)
+            del waiting[thread]
+        if not waiting:
             arguments.state.write_text(str(cursor))
 
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import {
   ArrowLeft,
@@ -432,6 +433,7 @@ export function Composer({
   action,
   autoFocus,
   detail,
+  recipient,
   onSend,
   onCancel,
 }: {
@@ -439,6 +441,7 @@ export function Composer({
   action: string;
   autoFocus?: boolean;
   detail?: string;
+  recipient?: ReactNode;
   onSend: (text: string) => Promise<unknown>;
   onCancel?: () => void;
 }) {
@@ -453,7 +456,7 @@ export function Composer({
       .finally(() => setSending(false));
   };
   return (
-    <div className="task-composer">
+    <div className="task-composer" data-inline={!onCancel || undefined}>
       <span className="task-prose" data-value={text || label}>
         <textarea
           aria-label={label}
@@ -478,6 +481,7 @@ export function Composer({
       </span>
       <div>
         {detail && <small>{detail}</small>}
+        {recipient}
         {onCancel && (
           <Button className="task-button" onPress={onCancel}>
             Cancel

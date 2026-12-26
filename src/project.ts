@@ -70,15 +70,22 @@ export const projectAsideSchema = z.object({
     }),
   ),
 });
+export const projectAgentSchema = z.object({
+  id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*:.+$/).max(300),
+  name: z.string().trim().min(1).max(40),
+  role: z.string().trim().max(60).default(""),
+});
 export const chatMessageSchema = z.object({
   id: identity,
   author: z.enum(["human", "agent"]),
   agentId: z.string().nullable().default(null),
   text,
   asks: z.boolean().default(false),
+  to: z.string().nullable().default(null),
   createdAt: z.string(),
 });
 export const projectSchema = z.object({
+  agents: z.array(projectAgentSchema).default([]),
   chat: z.array(chatMessageSchema).default([]),
   tasks: z.array(projectTaskSchema).default([]),
   topics: z.array(projectTopicSchema).default([]),
@@ -108,7 +115,7 @@ export const humanProjectActionSchema = z.discriminatedUnion("kind", [
       .partial()
       .strict(),
   }),
-  z.object({ kind: z.literal("chat-send"), id: identity, text }),
+  z.object({ kind: z.literal("chat-send"), id: identity, text, to: z.string().nullable() }),
   z.object({ kind: z.literal("task-done"), id: identity }),
   z.object({ kind: z.literal("task-reopen"), id: identity }),
   z.object({ kind: z.literal("task-send-back"), id: identity, text }),
@@ -147,6 +154,12 @@ export const agentProjectActionSchema = z.discriminatedUnion("kind", [
     text: short,
     asks: z.boolean(),
   }),
+  z.object({
+    kind: z.literal("agent-join"),
+    name: projectAgentSchema.shape.name,
+    role: projectAgentSchema.shape.role,
+  }),
+  z.object({ kind: z.literal("agent-leave") }),
   z.object({ kind: z.literal("aside-close"), asideId: identity }),
   z.object({
     kind: z.literal("topic-set"),
@@ -171,6 +184,7 @@ export const agentProjectActionSchema = z.discriminatedUnion("kind", [
 export type Project = z.infer<typeof projectSchema>;
 export type ProjectTask = z.infer<typeof projectTaskSchema>;
 export type TaskEvent = z.infer<typeof taskEventSchema>;
+export type ProjectAgent = z.infer<typeof projectAgentSchema>;
 export type ProjectAside = z.infer<typeof projectAsideSchema>;
 export type HumanProjectAction = z.infer<typeof humanProjectActionSchema>;
 export type AgentProjectAction = z.infer<typeof agentProjectActionSchema>;
@@ -190,8 +204,8 @@ export function awaitsHuman(aside: ProjectAside): boolean {
 }
 
 export function awaitsAnswer(project: Project): boolean {
-  const last = project.chat.at(-1);
-  return last?.author === "agent" && last.asks;
+  const lastSent = project.chat.map(({ author }) => author).lastIndexOf("human");
+  return project.chat.slice(lastSent + 1).some(({ asks }) => asks);
 }
 
 function record(
@@ -259,7 +273,9 @@ export function applyHumanAction(
   project: Project,
   action: HumanProjectAction,
 ): Project {
-  if (action.kind === "chat-send")
+  if (action.kind === "chat-send") {
+    if (action.to && !project.agents.some(({ id }) => id === action.to))
+      throw Error("This agent has left the workspace. Choose another one.");
     return {
       ...project,
       chat: [
@@ -270,10 +286,12 @@ export function applyHumanAction(
           agentId: null,
           text: action.text,
           asks: false,
+          to: action.to,
           createdAt: new Date().toISOString(),
         },
       ],
     };
+  }
   if (action.kind === "task-add")
     return {
       ...project,
@@ -423,12 +441,26 @@ export function applyAgentAction(
   action: AgentProjectAction,
   agentId: string | null,
 ): Project {
+  if (action.kind === "agent-join") {
+    const agent = projectAgentSchema.parse({ id: agentId, name: action.name, role: action.role });
+    return {
+      ...project,
+      agents: project.agents.some(({ id }) => id === agent.id)
+        ? replace(project.agents, agent.id, () => agent)
+        : [...project.agents, agent],
+    };
+  }
+  if (action.kind === "agent-leave")
+    return { ...project, agents: project.agents.filter(({ id }) => id !== agentId) };
   if (action.kind === "chat-reply") {
-    if (!agentId) throw Error("Connect with agent_connect before writing here.");
+    if (!agentId || !project.agents.some(({ id }) => id === agentId))
+      throw Error("Join the workspace with project_agent_join before writing here.");
     if (project.chat.some((message) => message.id === action.messageId && message.author === "human"))
       throw Error("messageId already names the human's message.");
-    const answered =
-      project.chat.at(-1)?.author === "agent" ? project.chat.slice(0, -1) : project.chat;
+    const lastSent = project.chat.map(({ author }) => author).lastIndexOf("human");
+    const answered = project.chat.filter(
+      (message, index) => index <= lastSent || message.agentId !== agentId,
+    );
     if (answered.some((message) => message.id === action.messageId)) return project;
     return {
       ...project,
@@ -440,6 +472,7 @@ export function applyAgentAction(
           agentId,
           text: action.text,
           asks: action.asks,
+          to: null,
           createdAt: new Date().toISOString(),
         },
       ],
