@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { asideConnections, asideLink } from "../aside-reference";
-import { hookConsumers, matchingConsumers } from "../consumers";
+import { consumersForRequest, hookConsumers, matchingConsumers } from "../consumers";
 import { conversationBlocker } from "../conversation-lifecycle";
 import {
   agentAnswerSchema,
@@ -234,7 +234,7 @@ async function requestsList(
                 annotation.id === request.trigger.annotationId,
             )
           : undefined,
-      hookConsumers: consumers,
+      hookConsumers: consumersForRequest(consumers, request.id),
     }));
 }
 

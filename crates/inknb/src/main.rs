@@ -504,8 +504,55 @@ fn build_subscribe_params(
     Value::Object(params)
 }
 
+#[derive(Debug, PartialEq)]
+enum StreamFault {
+    Interrupted(String),
+    Unsupported,
+}
+
+fn open_event_stream(
+    mut stream: UnixStream,
+    request: &ControlRequest,
+) -> Result<BufReader<UnixStream>, String> {
+    let content = serde_json::to_string(request).map_err(|error| error.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(40)))
+        .map_err(|error| error.to_string())?;
+    writeln!(stream, "{content}").map_err(|error| error.to_string())?;
+    Ok(BufReader::new(stream))
+}
+
+fn parse_event_page(line: &str) -> Result<EventPage, StreamFault> {
+    let interrupted =
+        |error: serde_json::Error| StreamFault::Interrupted(format!("Unreadable event page: {error}"));
+    let response: ControlResponse = serde_json::from_str(line).map_err(interrupted)?;
+    if response.version != 1 {
+        return Err(StreamFault::Unsupported);
+    }
+    let result = response.result.ok_or_else(|| {
+        StreamFault::Interrupted(response.error.unwrap_or("The event stream failed.".into()))
+    })?;
+    serde_json::from_value(result).map_err(interrupted)
+}
+
+fn report_interruption(previous: &mut Option<String>, error: String) {
+    if previous.as_ref() != Some(&error) {
+        eprintln!("The event stream was interrupted. Reconnecting: {error}");
+        *previous = Some(error);
+    }
+}
+
 fn run_events(arguments: &[String], hook: bool) -> Result<(), String> {
     let options = parse_event_options(arguments, hook)?;
+    inknb_core::protocol::validate_tool(
+        "events_subscribe",
+        &build_subscribe_params(
+            options.after,
+            options.document.as_deref(),
+            options.consumer.as_deref(),
+        ),
+    )?;
+    let mut interruption = None;
     let mut after = options.after;
     let target_label = options
         .target
@@ -515,7 +562,7 @@ fn run_events(arguments: &[String], hook: bool) -> Result<(), String> {
     let mut announced = false;
     loop {
         let connection = UnixStream::connect(socket_path()?);
-        let mut stream = match connection {
+        let stream = match connection {
             Ok(stream) => {
                 announced = false;
                 stream
@@ -529,9 +576,6 @@ fn run_events(arguments: &[String], hook: bool) -> Result<(), String> {
                 continue;
             }
         };
-        stream
-            .set_read_timeout(Some(Duration::from_secs(40)))
-            .map_err(|error| error.to_string())?;
         let request = ControlRequest {
             agent_id: None,
             version: 1,
@@ -543,12 +587,14 @@ fn run_events(arguments: &[String], hook: bool) -> Result<(), String> {
                 options.consumer.as_deref(),
             ),
         };
-        writeln!(
-            stream,
-            "{}",
-            serde_json::to_string(&request).map_err(|error| error.to_string())?
-        )
-        .map_err(|error| error.to_string())?;
+        let mut reader = match open_event_stream(stream, &request) {
+            Ok(reader) => reader,
+            Err(error) => {
+                report_interruption(&mut interruption, error);
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+        };
         if let Some(consumer_name) = options.consumer.as_deref() {
             if hook {
                 report_consumer_status(
@@ -564,24 +610,23 @@ fn run_events(arguments: &[String], hook: bool) -> Result<(), String> {
                 );
             }
         }
-        let mut reader = BufReader::new(stream);
         loop {
             let mut line = String::new();
             match reader.read_line(&mut line) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {}
             }
-            let response: ControlResponse =
-                serde_json::from_str(&line).map_err(|error| error.to_string())?;
-            if response.version != 1 {
-                return Err("Unsupported event protocol version.".into());
-            }
-            let page: EventPage = serde_json::from_value(
-                response
-                    .result
-                    .ok_or_else(|| response.error.unwrap_or("The event stream failed.".into()))?,
-            )
-            .map_err(|error| error.to_string())?;
+            let page = match parse_event_page(&line) {
+                Ok(page) => page,
+                Err(StreamFault::Interrupted(error)) => {
+                    report_interruption(&mut interruption, error);
+                    break;
+                }
+                Err(StreamFault::Unsupported) => {
+                    return Err("Unsupported event protocol version.".into());
+                }
+            };
+            interruption = None;
             for event in page.events {
                 let matches_kind = options.kinds.is_empty()
                     || options.kinds.iter().any(|kind| kind == &event.event.kind);
@@ -1023,6 +1068,29 @@ mod tests {
         assert!(inknb_core::protocol::validate_tool("events_subscribe", &subscribe_without_document).is_ok());
         let watch_without_consumer = build_subscribe_params(0, None, None);
         assert!(inknb_core::protocol::validate_tool("events_subscribe", &watch_without_consumer).is_ok());
+    }
+
+    #[test]
+    fn interrupted_event_pages_reconnect_and_only_unsupported_versions_stop() {
+        for line in [
+            "{\"version\":1,\"id\":\"events\",\"result\":{\"vers",
+            "{\"version\":1,\"id\":\"events\",\"error\":\"database is locked\"}\n",
+            "{\"version\":1,\"id\":\"events\",\"result\":{}}\n",
+        ] {
+            assert!(matches!(
+                parse_event_page(line),
+                Err(StreamFault::Interrupted(_))
+            ));
+        }
+        assert!(matches!(
+            parse_event_page("{\"version\":2,\"id\":\"events\",\"result\":{}}\n"),
+            Err(StreamFault::Unsupported)
+        ));
+        let page = parse_event_page(
+            "{\"version\":1,\"id\":\"events\",\"result\":{\"version\":1,\"events\":[],\"nextCursor\":7}}\n",
+        )
+        .unwrap_or_else(|fault| panic!("expected a page, got {fault:?}"));
+        assert_eq!(page.next_cursor, 7);
     }
 
     #[test]

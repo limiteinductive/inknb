@@ -1,5 +1,5 @@
 import { toolRouting } from "./tool-contract";
-import { hookConsumers, matchingConsumers } from "./consumers";
+import { consumersForRequest, hookConsumers, matchingConsumers } from "./consumers";
 import { searchDocuments } from "./document-search";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -818,7 +818,7 @@ class AppHost {
           metadata.documentId,
           "request.created",
         );
-        return metadata.requests.filter((request) => request.state !== "answered" && request.binding && `${request.binding.provider}:${request.binding.sessionId}` === agentId).map((request) => ({ ...request, documentId: metadata.documentId, thread: metadata.threads.find((thread) => thread.id === request.threadId), annotation: metadata.annotations.find(annotation => request.trigger.kind === "annotation" && annotation.id === request.trigger.annotationId), permission: session.agentAccess, hookConsumers: consumers }));
+        return metadata.requests.filter((request) => request.state !== "answered" && request.binding && `${request.binding.provider}:${request.binding.sessionId}` === agentId).map((request) => ({ ...request, documentId: metadata.documentId, thread: metadata.threads.find((thread) => thread.id === request.threadId), annotation: metadata.annotations.find(annotation => request.trigger.kind === "annotation" && annotation.id === request.trigger.annotationId), permission: session.agentAccess, hookConsumers: consumersForRequest(consumers, request.id) }));
       });
     }
     if (method === "spaces_read")

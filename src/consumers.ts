@@ -17,6 +17,15 @@ export const hookConsumerSchema = z.object({
   attempts: z.number().int().nonnegative(),
   error: z.string().nullable(),
   deadLetters: z.number().int().nonnegative(),
+  deadLetterRequests: z
+    .array(
+      z.object({
+        requestId: z.string().uuid(),
+        attempts: z.number().int().nonnegative(),
+        error: z.string(),
+      }),
+    )
+    .default([]),
   updatedAt: z.string(),
   lastSeenAt: z.string(),
 });
@@ -47,19 +56,35 @@ export function matchingConsumers(
   });
 }
 
+export function consumersForRequest(
+  consumers: readonly HookConsumer[],
+  requestId: string,
+): HookConsumer[] {
+  return consumers.map((consumer) => ({
+    ...consumer,
+    deadLetterRequests: consumer.deadLetterRequests.filter(
+      (deadLetter) => deadLetter.requestId === requestId,
+    ),
+  }));
+}
+
 export function failingConsumerForRequest(
   consumers: readonly HookConsumer[],
   documentId: string,
   requestId: string,
 ): HookConsumer | null {
-  const candidates = matchingConsumers(consumers, documentId, "request.created")
-    .filter(
-      (consumer) =>
-        (consumer.state === "retrying" || consumer.state === "failed") &&
-        Boolean(consumer.error),
-    );
+  const matching = matchingConsumers(consumers, documentId, "request.created");
+  const candidates = matching.filter(
+    (consumer) =>
+      (consumer.state === "retrying" || consumer.state === "failed") &&
+      Boolean(consumer.error),
+  );
+  const abandoned = consumersForRequest(matching, requestId).find(
+    (consumer) => consumer.deadLetterRequests.length > 0,
+  );
   return (
     candidates.find((consumer) => consumer.failedRequestId === requestId) ??
+    (abandoned ? { ...abandoned, ...abandoned.deadLetterRequests[0] } : null) ??
     candidates.find(
       (consumer) => consumer.connected && !consumer.failedRequestId,
     ) ??

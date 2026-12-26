@@ -102,6 +102,10 @@ pub async fn deliver_codex(
                 Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
             }
         }
+        if timed_out {
+            drop(child.stdout.take());
+            drop(child.stderr.take());
+        }
         let output = child.wait_with_output();
         let queued = output
             .as_ref()

@@ -134,7 +134,7 @@ A document page presents canonical native nodes through an immutable layout pack
 
 Use agent_connect with your own provider name (for example `codex`, `claude`, `antigravity`, `t3`, or `webhook`), sessionId, optional display label, name, role, and optional sessionUrl. The returned agent.id identifies the connection. Reconnecting updates the session label, name, and role on its existing messages, suggestions, decisions, and request bindings. Names remain available after disconnect. Session IDs retain authorship and routing. Reconnecting does not change another agent's default recipient. agent_default selects the recipient for new requests. agent_disconnect removes one connection.
 
-MCP remembers the last successful connection on that transport. Use callerAgentId to identify another registered caller. CLI calls accept --agent=<agent.id>. The bundled connect command reads the current Codex shell identity. Agent identities grant no permissions.
+MCP remembers the last successful connection on that transport. Use callerAgentId to identify another registered caller. CLI calls accept --agent=<agent.id>. Without it, the CLI identifies itself from CODEX_THREAD_ID or CLAUDE_CODE_SESSION_ID, so an agent registered under another provider name must pass --agent. The bundled connect command reads the current Codex shell identity. Agent identities grant no permissions.
 
 Use decision_create for a meaningful human choice. Supply a stable decisionId, a question of at most 100 characters, one to three options, and a recommended option index. Each option has a label and detail. Optional passage anchors need the read revision, UTF-16 offsets, and exact expectedText. Omit them for a document decision.
 

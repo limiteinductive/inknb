@@ -6,7 +6,11 @@ import {
   defaultPreferences,
 } from "./domain";
 import type { Binding } from "./domain";
-import { failingConsumerForRequest, hookConsumers } from "./consumers";
+import {
+  failingConsumerForRequest,
+  hookConsumerSchema,
+  hookConsumers,
+} from "./consumers";
 import { DocumentSession } from "./session";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -404,6 +408,7 @@ describe("external providers, hook consumers, and reply ergonomics", () => {
       attempts: 3,
       error: "Webhook returned HTTP 403: Forbidden",
       deadLetters: 0,
+      deadLetterRequests: [],
       updatedAt: "2026-12-03T00:00:00Z",
       lastSeenAt: "2026-12-03T00:00:00Z",
     };
@@ -1759,5 +1764,208 @@ describe("external providers, hook consumers, and reply ergonomics", () => {
       releaseTransaction();
       await operation;
     }
+  });
+
+  test("releases the document while a Codex delivery hangs and settles it later", async () => {
+    vi.useFakeTimers();
+    for (const outcome of ["delivered", "failed"] as const) {
+      const session = new DocumentSession();
+      const metadata = createMetadata();
+      const agent = {
+        id: "codex:slow-transport",
+        provider: "codex",
+        sessionId: "slow-transport",
+        label: "Codex",
+        commandPath: "/usr/local/bin/codex",
+      };
+      metadata.agents.push(agent);
+      metadata.defaultAgentId = agent.id;
+      const existing = createConversation(
+        "Draft.",
+        metadata,
+        { from: 0, to: 6 },
+        "First note.",
+        "read",
+      );
+      metadata.threads.push(existing.thread);
+      session.update({
+        ready: true,
+        text: "Draft.",
+        metadata,
+        preferences: { ...defaultPreferences, autosave: false },
+      });
+      let finishTransport!: () => void;
+      const durableStates: string[] = [];
+      vi.mocked(invoke).mockImplementation(async (command, payload) => {
+        if (command === "write_recovery")
+          durableStates.push(
+            (payload as { snapshot: { metadata: { requests: Array<{ state: string }> } } })
+              .snapshot.metadata.requests.at(-1)?.state ?? "none",
+          );
+        if (command === "deliver_codex")
+          await new Promise<void>((resolve, reject) => {
+            finishTransport =
+              outcome === "delivered"
+                ? resolve
+                : () => reject(new Error("The transport timed out."));
+          });
+        return undefined;
+      });
+
+      const comment = session.asideAction({
+        kind: "comment",
+        threadId: existing.thread.id,
+        content: "Please check.",
+      });
+      await vi.advanceTimersByTimeAsync(2_000);
+      await comment;
+      expect(session.getWorkingSnapshot().metadata.requests.at(-1)?.state).toBe(
+        "sending",
+      );
+      await expect(session.control("requests_list", {})).resolves.toHaveLength(1);
+
+      finishTransport();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(session.getWorkingSnapshot().metadata.requests.at(-1)?.state).toBe(
+        outcome,
+      );
+      expect(durableStates.at(-1)).toBe(outcome);
+    }
+  });
+
+  test("names an unregistered caller and the connected agents", async () => {
+    const session = new DocumentSession();
+    const text = "Draft.";
+    const metadata = createMetadata();
+    const agent = {
+      id: "t3:thread-one",
+      provider: "t3",
+      sessionId: "thread-one",
+      label: "T3",
+      commandPath: "",
+    };
+    metadata.agents.push(agent);
+    metadata.defaultAgentId = agent.id;
+    const conversation = createConversation(
+      text,
+      metadata,
+      { from: 0, to: text.length },
+      "Check this.",
+      "read",
+    );
+    conversation.request.binding = agent;
+    metadata.threads.push(conversation.thread);
+    metadata.requests.push(conversation.request);
+    session.update({
+      ready: true,
+      text,
+      metadata,
+      preferences: { ...defaultPreferences, autosave: false },
+    });
+    const reply = () => ({
+      requestId: conversation.request.id,
+      messageId: crypto.randomUUID(),
+      content: "Checked.",
+    });
+
+    await expect(
+      session.control("conversation_reply", reply(), "claude:inferred"),
+    ).rejects.toThrow(
+      "claude:inferred is not connected to this document. Connected agents: t3:thread-one.",
+    );
+    await expect(
+      session.control("conversation_reply", reply(), agent.id),
+    ).resolves.toBeDefined();
+  });
+
+  test("rewrites a deleted annotation file and still refuses a replaced one", async () => {
+    vi.useFakeTimers();
+    const session = new DocumentSession();
+    const text = "Draft.";
+    const metadata = createMetadata();
+    const documentHash = "a".repeat(64);
+    let diskSidecarHash: string | null = "b".repeat(64);
+    let diskSidecarWrites = 0;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "read_document")
+        return {
+          path: "/tmp/deleted-annotations.md",
+          text,
+          hash: documentHash,
+          sidecarHash: diskSidecarHash,
+          metadata: diskSidecarHash ? { ...metadata, documentHash } : null,
+        };
+      if (command === "inspect_files")
+        return {
+          document: { hash: documentHash, sidecarHash: diskSidecarHash },
+          sources: {},
+        };
+      if (command === "persist_document") {
+        diskSidecarWrites += 1;
+        diskSidecarHash = "c".repeat(64);
+        return { hash: documentHash, sidecarHash: diskSidecarHash };
+      }
+      if (command === "delivery_receipts") return {};
+      return undefined;
+    });
+    await session.load("/tmp/deleted-annotations.md");
+    session.update({
+      ready: true,
+      preferences: { ...defaultPreferences, autosave: true },
+    });
+
+    diskSidecarHash = null;
+    await session.checkFiles();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(diskSidecarWrites).toBe(1);
+    expect(session.getSnapshot().dirty).toBe(false);
+    expect(session.getSnapshot().metadata.documentId).toBe(metadata.documentId);
+
+    diskSidecarHash = "d".repeat(64);
+    await expect(session.persist()).rejects.toThrow(
+      "The document annotations changed outside the app.",
+    );
+    expect(diskSidecarWrites).toBe(1);
+  });
+
+  test("keeps the delivery error on an abandoned aside after its hook recovers", () => {
+    const documentId = crypto.randomUUID();
+    const requestId = crypto.randomUUID();
+    const recovered = hookConsumerSchema.parse({
+      name: "t3-relay",
+      target: "webhook:https://relay.example.test",
+      documentId: null,
+      kinds: ["request.created"],
+      connected: true,
+      state: "active",
+      lastCursor: 9,
+      failedCursor: null,
+      failedEventId: null,
+      failedEventKind: null,
+      failedRequestId: null,
+      attempts: 0,
+      error: null,
+      deadLetters: 1,
+      deadLetterRequests: [
+        { requestId, attempts: 2, error: "Webhook returned HTTP 500" },
+      ],
+      updatedAt: "2026-12-26T00:00:00Z",
+      lastSeenAt: "2026-12-26T00:00:00Z",
+    });
+
+    for (const consumer of [
+      recovered,
+      { ...recovered, connected: false, state: "disconnected" as const },
+    ])
+      expect(
+        failingConsumerForRequest([consumer], documentId, requestId),
+      ).toMatchObject({
+        name: "t3-relay",
+        attempts: 2,
+        error: "Webhook returned HTTP 500",
+      });
+    expect(
+      failingConsumerForRequest([recovered], documentId, crypto.randomUUID()),
+    ).toBeNull();
   });
 });

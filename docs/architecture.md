@@ -94,7 +94,7 @@ Documents contain UTF-8 text. New documents default to Markdown files. The creat
 
 The adjacent `<filename>.aside.json` sidecar uses annotation format 6. It reads formats 1 through 5. Formats 1 through 4 receive read access. Format 5 retains its document grant. It stores document identity, access, annotations, requests, proposals, and provenance. Each document has its own recovery snapshot. Startup migrates the earlier shared snapshot.
 
-Writes use temporary files and atomic replacement. Recovery remains available until the document and sidecar both persist. External changes compare against the last saved fingerprint. The recovery snapshot retains the common file text. External source changes merge through native document transactions. Independent changes save automatically. Overlapping passage changes preserve the current writing and create one review suggestion for the external version. File fingerprints still guard each write.
+Writes use temporary files and atomic replacement. Recovery remains available until the document and sidecar both persist. External changes compare against the last saved fingerprint. The recovery snapshot retains the common file text. External source changes merge through native document transactions. Independent changes save automatically. Overlapping passage changes preserve the current writing and create one review suggestion for the external version. File fingerprints still guard each write. A deleted sidecar is written again from the open document. A replaced sidecar blocks saving.
 
 Recovery writes run during continuous typing. A serialized queue bounds recovery to one active write. Reconciliation keeps the document's Undo history, anchors, and pending suggestions. Explicit Save and automatic Save use the same file reconciliation path.
 
@@ -188,7 +188,7 @@ Session identity uses the provider and session ID. Display names and roles are m
 
 The bundled `inknb connect --name <name> --role <role>` command reads the calling Codex shell's `CODEX_THREAD_ID`. The MCP server does not infer session identity from its inherited environment. Codex delivery uses the installed `codex queue` command with that registered session ID. Claude delivery uses the documented MCP channel contract. Channel availability depends on the external Claude installation and account policy. Connection errors remain visible and retain unsent requests.
 
-Pending asides adopt the registered agent and send automatically. Delivered and answered requests do not resend on reconnect. Delivery receipts reconcile completed sends. The transport retries failures before process start. Uncertain sends require agent reconciliation. Request provenance remains attached to each delivery. An in-flight delivery can finish after Disconnect. Delivery completion cannot mutate another document.
+Pending asides adopt the registered agent and send automatically. Delivered and answered requests do not resend on reconnect. Delivery receipts reconcile completed sends. The transport retries failures before process start. Uncertain sends require agent reconciliation. A send that takes longer than two seconds continues in the background and records its outcome when it finishes. Request provenance remains attached to each delivery. An in-flight delivery can finish after Disconnect. Delivery completion cannot mutate another document.
 
 The writer interface has no provider, session, executable, or MCP configuration controls. It shows connection status, document edit access, and Disconnect. Connection grants no prose edit permission.
 

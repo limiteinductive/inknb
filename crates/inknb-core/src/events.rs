@@ -94,8 +94,17 @@ pub struct ConsumerStatus {
     pub attempts: u32,
     pub error: Option<String>,
     pub dead_letters: u64,
+    pub dead_letter_requests: Vec<DeadLetterRequest>,
     pub updated_at: String,
     pub last_seen_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeadLetterRequest {
+    pub request_id: Uuid,
+    pub attempts: u32,
+    pub error: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -887,6 +896,40 @@ impl EventStore {
         Ok(records)
     }
 
+    fn dead_letter_requests(&self, consumer: &str) -> Result<Vec<DeadLetterRequest>, String> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT request_id, attempts, error
+                 FROM consumer_dead_letters
+                 WHERE id IN (
+                    SELECT MAX(id) FROM consumer_dead_letters
+                    WHERE consumer=?1 AND request_id IS NOT NULL
+                    GROUP BY request_id
+                 )
+                 ORDER BY id DESC",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map([consumer], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, u32>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|error| error.to_string())?;
+        rows.map(|row| {
+            let (request_id, attempts, error) = row.map_err(|error| error.to_string())?;
+            Ok(DeadLetterRequest {
+                request_id: Uuid::parse_str(&request_id).map_err(|error| error.to_string())?,
+                attempts,
+                error,
+            })
+        })
+        .collect()
+    }
+
     pub fn consumer_statuses(&self, active: &HashSet<String>) -> Result<Vec<ConsumerStatus>, String> {
         let mut statement = self
             .connection
@@ -950,6 +993,7 @@ impl EventStore {
                 state
             };
             results.push(ConsumerStatus {
+                dead_letter_requests: self.dead_letter_requests(&name)?,
                 name,
                 target,
                 document_id: document
@@ -1201,6 +1245,14 @@ mod tests {
         assert_eq!(recovered.state, "active");
         assert_eq!(recovered.dead_letters, 1);
         assert_eq!(recovered.error, None);
+        assert_eq!(
+            recovered.dead_letter_requests,
+            vec![DeadLetterRequest {
+                request_id,
+                attempts: 4,
+                error: "Webhook returned HTTP 403: Forbidden".into(),
+            }]
+        );
 
         let cleared_activity = store
             .read_activity(&crate::activity::ActivityQuery {
