@@ -143,7 +143,7 @@ export interface DocumentHost {
   closePreview(): Promise<void>;
   publishPreview(identity: string): void;
   openDocument(path?: string): Promise<void>;
-  newDocument(): Promise<void>;
+  newDocument(): Promise<unknown>;
   close(): Promise<void>;
   beforeNavigation(): void;
   afterNavigation(): void;

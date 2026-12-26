@@ -555,6 +555,34 @@ export const toolSchemas = {
     })
     .strict(),
   project_read: z.object({ spaceId: z.string().uuid() }).strict(),
+  project_task_start: z
+    .object({
+      spaceId: z.string().uuid(),
+      taskId: z.string().uuid(),
+      topicIds: z.array(z.string().uuid()),
+      takeOver: z.boolean().optional(),
+    })
+    .strict(),
+  project_task_steps: z
+    .object({
+      spaceId: z.string().uuid(),
+      taskId: z.string().uuid(),
+      steps: z
+        .array(
+          z
+            .object({ title: z.string().min(1).max(4000), done: z.boolean() })
+            .strict(),
+        )
+        .max(50),
+    })
+    .strict(),
+  project_task_finish: z
+    .object({
+      spaceId: z.string().uuid(),
+      taskId: z.string().uuid(),
+      result: z.string().min(1).max(4000),
+    })
+    .strict(),
   project_topic_set: z
     .object({
       spaceId: z.string().uuid(),
@@ -691,7 +719,13 @@ export const toolDescriptions = {
   space_update:
     "Replace a Space title, membership, and home document. Preserves document text, asides, History, and saved window drafts.",
   project_read:
-    "Read a Space's workspace page: the human's tasks, topic levels, asides, and the shared pomodoro. Only the human writes, edits, or completes tasks. hours is the time the human plans to give a task, not time spent. due is their deadline. Read these before planning work, and again after a project.changed event.",
+    "Read a Space's workspace: the human's boundary, tasks, topics, asides, and the shared pomodoro. boundary is the human's BOUNDARY document, which says what they want to review and what agents handle alone. It is null until they write one. Only the human writes tasks. doneWhen says what settles a task. ready means no unfinished task blocks it. A task in review still unblocks the tasks after it, so keep working while results wait for the human. sentBack holds the human's reason for returning a result. redoAfter names a returned task this one was built on. hours is the time the human plans to give a task, not time spent. due is their deadline. Read this before planning work, and again after a project.changed event.",
+  project_task_start:
+    "Take a ready task before working on it. topicIds decides who reviews the result, so follow the human's boundary: name the topics the result could change, or pass an empty list when it touches none. A choice the human made on the task takes precedence over yours. Fails when another agent holds the task. Set takeOver only when that agent has stopped. Requires a connected agent.",
+  project_task_steps:
+    "Replace the steps under a task you started. Break the task down as you see fit and mark steps done as you go. The human sees how many are done.",
+  project_task_finish:
+    "Finish a task you started once its doneWhen is met. Check the work yourself first. result states the outcome in plain words and says where the evidence is. A task linked to topics goes to the human for review. A task linked to none closes at once. If delegated work turns out to change something in the human's topics, also leave an aside on that topic saying what changed and why.",
   project_topic_set:
     "Create a topic or set the human's level of understanding for it. Set a level only after checking it with the human. null means not checked, 0 unaware, 1 heard of it, 2 can follow, 3 with help, 4 independently, 5 handles edge cases and breaks. Reuse topicId to update a topic.",
   project_aside_add:

@@ -12,6 +12,9 @@ import { parseAsideLink } from "./aside-reference";
 import type { AsideReference } from "./domain";
 import {
   agentProjectActionSchema,
+  boundaryText,
+  boundaryTitle,
+  openBlockers,
   applyAgentAction,
   applyHumanAction,
 } from "./project";
@@ -291,6 +294,24 @@ class AppHost {
     await this.documents.persist();
   }
 
+  private boundary(
+    spaceId: string,
+  ): { documentId: string; path: string | null; text: string } | null {
+    const { documentIds } = this.spaces.space(spaceId);
+    const entry = this.documents
+      .getSnapshot()
+      .documents.find(
+        (candidate) =>
+          !candidate.trash &&
+          candidate.title === boundaryTitle &&
+          documentIds.includes(candidate.id),
+      );
+    const state = entry && this.documents.sessions.get(entry.id)?.getSnapshot();
+    return state
+      ? { documentId: entry.id, path: state.path, text: state.text }
+      : null;
+  }
+
   private async projectChanged(
     spaceId: string,
     actor: "human" | "agent",
@@ -539,6 +560,28 @@ class AppHost {
       );
       await this.projectChanged(window.spaceId, "human", request.action);
       return null;
+    }
+    if (request.kind === "boundary") {
+      const existing = this.boundary(window.spaceId);
+      if (existing) return { documentId: existing.documentId };
+      const session = await this.documents.newDocument("markdown", boundaryText);
+      const documentId = session.getSnapshot().metadata.documentId;
+      this.documents.rename(documentId, boundaryTitle);
+      await session.transact(async () => {
+        session.changed({
+          ...session.getWorkingSnapshot().metadata,
+          agentAccess: "read",
+        });
+        return null;
+      });
+      const space = this.spaces.space(window.spaceId);
+      this.spaces.update(space.id, {
+        ...space,
+        documentIds: [...space.documentIds, documentId],
+      });
+      await this.persist();
+      await invoke("host_changed");
+      return { documentId };
     }
     if (request.kind === "pomodoro") {
       this.spaces.setPomodoro(request.running);
@@ -876,12 +919,14 @@ class AppHost {
       if (method !== "project_read") {
         const action = agentProjectActionSchema.parse({
           ...source,
-          kind:
-            method === "project_topic_set"
-              ? "topic-set"
-              : method === "project_aside_add"
-                ? "aside-add"
-                : "aside-answer",
+          kind: {
+            project_topic_set: "topic-set",
+            project_aside_add: "aside-add",
+            project_aside_reply: "aside-answer",
+            project_task_start: "task-start",
+            project_task_steps: "task-steps",
+            project_task_finish: "task-finish",
+          }[method],
           ...(source.kind === undefined ? {} : { asideKind: source.kind }),
         });
         this.spaces.editProject(spaceId, (project) =>
@@ -893,7 +938,13 @@ class AppHost {
       return {
         spaceId,
         title: space.title,
+        boundary: this.boundary(spaceId),
         ...space.project,
+        tasks: space.project.tasks.map((task) => ({
+          ...task,
+          ready:
+            task.status === "todo" && !openBlockers(task, space.project.tasks).length,
+        })),
         pomodoro: this.spaces.getSnapshot().pomodoro,
       };
     }

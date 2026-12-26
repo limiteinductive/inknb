@@ -3,13 +3,35 @@ import { z } from "zod";
 const text = z.string().trim().min(1).max(4000);
 const identity = z.string().uuid();
 
-export const projectTaskSchema = z.object({
+export const taskStepsSchema = z
+  .array(z.object({ title: text, done: z.boolean() }))
+  .max(50);
+const taskFieldsSchema = z.object({
   id: identity,
   title: text,
-  done: z.boolean().default(false),
+  status: z.enum(["todo", "in-progress", "review", "done"]).default("todo"),
+  doneBy: z.enum(["human", "agent"]).nullable().default(null),
+  doneWhen: text.nullable().default(null),
+  milestone: text.nullable().default(null),
+  blockedBy: z.array(identity).default([]),
+  topicIds: z.array(identity).nullable().default(null),
+  topicsBy: z.enum(["human", "agent"]).nullable().default(null),
+  agentId: z.string().nullable().default(null),
+  steps: taskStepsSchema.default([]),
+  result: text.nullable().default(null),
+  sentBack: text.nullable().default(null),
+  redoAfter: identity.nullable().default(null),
   hours: z.number().finite().positive().nullable().default(null),
   due: z.string().date().nullable().default(null),
 });
+const legacyDoneSchema = z.looseObject({ done: z.literal(true) });
+export const projectTaskSchema = z.preprocess(
+  (value) =>
+    legacyDoneSchema.safeParse(value).success
+      ? { status: "done", doneBy: "human", ...legacyDoneSchema.parse(value) }
+      : value,
+  taskFieldsSchema,
+);
 export const projectTopicSchema = z.object({
   id: identity,
   title: text,
@@ -37,26 +59,47 @@ export const projectSchema = z.object({
 });
 export const pomodoroSchema = z.object({ endsAt: z.string() });
 export const pomodoroMinutes = 25;
+export const boundaryTitle = "BOUNDARY";
+export const boundaryText = "# Boundary\n\n## I review\n\n## Agents handle\n";
 
 export const humanProjectActionSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("task-add"), title: text }),
+  z.object({ kind: z.literal("task-add"), id: identity, title: text }),
   z.object({
     kind: z.literal("task-update"),
     id: identity,
-    patch: projectTaskSchema
-      .omit({ id: true })
-      .extend({
-        done: z.boolean(),
+    patch: z
+      .object({
+        title: text,
+        doneWhen: text.nullable(),
+        milestone: text.nullable(),
+        blockedBy: z.array(identity),
+        topicIds: z.array(identity),
         hours: z.number().finite().positive().nullable(),
         due: z.string().date().nullable(),
       })
-      .partial(),
+      .partial()
+      .strict(),
   }),
+  z.object({ kind: z.literal("task-done"), id: identity }),
+  z.object({ kind: z.literal("task-reopen"), id: identity }),
+  z.object({ kind: z.literal("task-send-back"), id: identity, text }),
   z.object({ kind: z.literal("task-remove"), id: identity }),
   z.object({ kind: z.literal("aside-reply"), id: identity, text }),
   z.object({ kind: z.literal("aside-resolve"), id: identity }),
 ]);
 export const agentProjectActionSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("task-start"),
+    taskId: identity,
+    topicIds: z.array(identity),
+    takeOver: z.boolean().default(false),
+  }),
+  z.object({
+    kind: z.literal("task-steps"),
+    taskId: identity,
+    steps: taskStepsSchema,
+  }),
+  z.object({ kind: z.literal("task-finish"), taskId: identity, result: text }),
   z.object({
     kind: z.literal("topic-set"),
     topicId: identity,
@@ -93,6 +136,55 @@ function replace<Item extends { id: string }>(
   return items.map((item) => (item.id === id ? change(item) : item));
 }
 
+export function isFinished(task: ProjectTask): boolean {
+  return task.status === "review" || task.status === "done";
+}
+
+export function openBlockers(task: ProjectTask, tasks: ProjectTask[]): ProjectTask[] {
+  return tasks.filter(
+    (candidate) => task.blockedBy.includes(candidate.id) && !isFinished(candidate),
+  );
+}
+
+function follow(
+  tasks: ProjectTask[],
+  id: string,
+  next: (task: ProjectTask) => string[],
+): ProjectTask[] {
+  const found = new Set([id]);
+  const pending = [id];
+  while (pending.length) {
+    const task = tasks.find((candidate) => candidate.id === pending.at(-1));
+    pending.pop();
+    for (const candidate of task ? next(task) : [])
+      if (!found.has(candidate)) {
+        found.add(candidate);
+        pending.push(candidate);
+      }
+  }
+  found.delete(id);
+  return tasks.filter((task) => found.has(task.id));
+}
+
+export function dependents(tasks: ProjectTask[], id: string): ProjectTask[] {
+  return follow(tasks, id, (task) =>
+    tasks
+      .filter((candidate) => candidate.blockedBy.includes(task.id))
+      .map((candidate) => candidate.id),
+  );
+}
+
+export function unreviewedSources(tasks: ProjectTask[], id: string): ProjectTask[] {
+  return follow(tasks, id, (task) => task.blockedBy).filter(
+    (task) => task.status === "review",
+  );
+}
+
+function requireKnown(ids: string[], items: { id: string }[], name: string): void {
+  if (ids.some((id) => !items.some((item) => item.id === id)))
+    throw Error(`This ${name} is no longer in the workspace.`);
+}
+
 export function applyHumanAction(
   project: Project,
   action: HumanProjectAction,
@@ -103,23 +195,92 @@ export function applyHumanAction(
       tasks: [
         ...project.tasks,
         projectTaskSchema.parse({
-          id: crypto.randomUUID(),
+          id: action.id,
           title: action.title,
         }),
       ],
     };
-  if (action.kind === "task-update")
+  if (action.kind === "task-update") {
+    const { blockedBy, topicIds } = action.patch;
+    if (topicIds) requireKnown(topicIds, project.topics, "topic");
+    if (blockedBy) {
+      requireKnown(blockedBy, project.tasks, "task");
+      const later = dependents(project.tasks, action.id);
+      if (
+        blockedBy.includes(action.id) ||
+        later.some((task) => blockedBy.includes(task.id))
+      )
+        throw Error("These tasks would block each other.");
+    }
     return {
       ...project,
       tasks: replace(project.tasks, action.id, (task) => ({
         ...task,
         ...action.patch,
+        ...(topicIds ? { topicsBy: "human" as const } : {}),
+        ...(topicIds?.length && task.doneBy === "agent"
+          ? { status: "review" as const, doneBy: null }
+          : {}),
       })),
     };
+  }
+  if (action.kind === "task-done")
+    return {
+      ...project,
+      tasks: replace(project.tasks, action.id, (task) => ({
+        ...task,
+        status: "done",
+        doneBy: "human",
+        sentBack: null,
+        redoAfter: null,
+      })),
+    };
+  if (action.kind === "task-reopen")
+    return {
+      ...project,
+      tasks: replace(project.tasks, action.id, (task) => ({
+        ...task,
+        status: task.result ? "review" : "todo",
+        doneBy: null,
+      })),
+    };
+  if (action.kind === "task-send-back") {
+    const affected = new Set(
+      dependents(project.tasks, action.id)
+        .filter((task) => task.status !== "todo")
+        .map((task) => task.id),
+    );
+    return {
+      ...project,
+      tasks: replace(project.tasks, action.id, (task) => ({
+        ...task,
+        status: "todo" as const,
+        doneBy: null,
+        agentId: null,
+        sentBack: action.text,
+      })).map((task) =>
+        affected.has(task.id)
+          ? {
+              ...task,
+              status: "todo" as const,
+              doneBy: null,
+              agentId: null,
+              redoAfter: action.id,
+            }
+          : task,
+      ),
+    };
+  }
   if (action.kind === "task-remove")
     return {
       ...project,
-      tasks: project.tasks.filter((task) => task.id !== action.id),
+      tasks: project.tasks
+        .filter((task) => task.id !== action.id)
+        .map((task) => ({
+          ...task,
+          blockedBy: task.blockedBy.filter((id) => id !== action.id),
+          redoAfter: task.redoAfter === action.id ? null : task.redoAfter,
+        })),
       asides: project.asides.filter((aside) => aside.targetId !== action.id),
     };
   return {
@@ -149,6 +310,55 @@ export function applyAgentAction(
   action: AgentProjectAction,
   agentId: string | null,
 ): Project {
+  if (
+    action.kind === "task-start" ||
+    action.kind === "task-steps" ||
+    action.kind === "task-finish"
+  ) {
+    if (!agentId) throw Error("Connect with agent_connect before working on a task.");
+    if (action.kind === "task-start")
+      requireKnown(action.topicIds, project.topics, "topic");
+    return {
+      ...project,
+      tasks: replace(project.tasks, action.taskId, (task) => {
+        if (action.kind === "task-start") {
+          if (isFinished(task)) throw Error("This task is already finished.");
+          if (task.status === "in-progress" && task.agentId !== agentId && !action.takeOver)
+            throw Error("Another agent is working on this task.");
+          const blockers = openBlockers(task, project.tasks);
+          if (blockers.length)
+            throw Error(`Unfinished tasks block this one: ${blockers.map((blocker) => blocker.id).join(", ")}.`);
+          return {
+            ...task,
+            status: "in-progress",
+            agentId,
+            ...(task.topicsBy === "human"
+              ? {}
+              : { topicIds: action.topicIds, topicsBy: "agent" as const }),
+          };
+        }
+        if (
+          action.kind === "task-finish" &&
+          isFinished(task) &&
+          task.agentId === agentId &&
+          task.result === action.result
+        )
+          return task;
+        if (task.status !== "in-progress" || task.agentId !== agentId)
+          throw Error("Start this task before working on it.");
+        if (action.kind === "task-steps") return { ...task, steps: action.steps };
+        const reviewed = Boolean(task.topicIds?.length);
+        return {
+          ...task,
+          status: reviewed ? "review" : "done",
+          doneBy: reviewed ? null : "agent",
+          result: action.result,
+          sentBack: null,
+          redoAfter: null,
+        };
+      }),
+    };
+  }
   if (action.kind === "topic-set") {
     const topic = {
       id: action.topicId,

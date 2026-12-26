@@ -662,6 +662,13 @@ class WindowWorkspace implements DocumentHost {
       };
     return result;
   }
+  async openBoundary(): Promise<void> {
+    const { documentId } = z
+      .object({ documentId: z.string().uuid() })
+      .parse(await this.request({ kind: "boundary" }));
+    await this.refresh();
+    await this.activate(documentId);
+  }
   showProject(page: ProjectPageName): void {
     this.beforeNavigation();
     this.update({ activeId: null, projectPage: page });

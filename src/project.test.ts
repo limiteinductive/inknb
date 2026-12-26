@@ -3,8 +3,11 @@ import {
   agentProjectActionSchema,
   applyAgentAction,
   applyHumanAction,
+  openBlockers,
   projectSchema,
+  unreviewedSources,
 } from "./project";
+import type { Project } from "./project";
 import { Spaces, spacesSchema } from "./spaces";
 
 const empty = projectSchema.parse({});
@@ -12,6 +15,7 @@ const empty = projectSchema.parse({});
 test("keeps the human's task unchanged by every agent action", () => {
   const planned = applyHumanAction(empty, {
     kind: "task-add",
+    id: crypto.randomUUID(),
     title: "Plant tomatoes",
   });
   const task = planned.tasks[0];
@@ -63,7 +67,7 @@ test("keeps the human's task unchanged by every agent action", () => {
 });
 
 test("updates one planned field without clearing the others", () => {
-  const planned = applyHumanAction(empty, { kind: "task-add", title: "Water" });
+  const planned = applyHumanAction(empty, { kind: "task-add", id: crypto.randomUUID(), title: "Water" });
   const id = planned.tasks[0].id;
   const timed = applyHumanAction(planned, {
     kind: "task-update",
@@ -71,15 +75,15 @@ test("updates one planned field without clearing the others", () => {
     patch: { hours: 3, due: "2026-05-01" },
   });
   const done = applyHumanAction(timed, {
-    kind: "task-update",
+    kind: "task-done",
     id,
-    patch: { done: true },
   });
   expect(done.tasks[0]).toMatchObject({
     title: "Water",
     hours: 3,
     due: "2026-05-01",
-    done: true,
+    status: "done",
+    doneBy: "human",
   });
 });
 
@@ -97,7 +101,7 @@ test("reads spaces saved before workspaces and keeps plans through membership ch
   const spaces = new Spaces(legacy, () => undefined);
   expect(spaces.space(id).project).toEqual(empty);
   spaces.editProject(id, (project) =>
-    applyHumanAction(project, { kind: "task-add", title: "Prune" }),
+    applyHumanAction(project, { kind: "task-add", id: crypto.randomUUID(), title: "Prune" }),
   );
   spaces.update(id, { title: "Orchard", documentIds: [], homeId: null });
   spaces.setPomodoro(true);
@@ -106,4 +110,116 @@ test("reads spaces saved before workspaces and keeps plans through membership ch
   );
   expect(restored.spaces[0].project.tasks[0].title).toBe("Prune");
   expect(restored.pomodoro).not.toBeNull();
+});
+
+const [soil, bed, seeds, harvest] = [1, 2, 3, 4].map(
+  (index) => `00000000-0000-4000-8000-00000000000${index}`,
+);
+
+function garden(): Project {
+  let project = applyAgentAction(
+    empty,
+    { kind: "topic-set", topicId: soil, title: "Soil", level: null },
+    "tutor",
+  );
+  for (const [id, title] of [
+    [bed, "Prepare the bed"],
+    [seeds, "Sow the seeds"],
+    [harvest, "Plan the harvest"],
+  ])
+    project = applyHumanAction(project, { kind: "task-add", id, title });
+  for (const [id, blocker] of [
+    [seeds, bed],
+    [harvest, seeds],
+  ])
+    project = applyHumanAction(project, {
+      kind: "task-update",
+      id,
+      patch: { blockedBy: [blocker] },
+    });
+  return project;
+}
+
+function work(project: Project, taskId: string, topicIds: string[], agent = "digger"): Project {
+  return applyAgentAction(
+    applyAgentAction(
+      project,
+      { kind: "task-start", taskId, topicIds, takeOver: false },
+      agent,
+    ),
+    { kind: "task-finish", taskId, result: "Finished" },
+    agent,
+  );
+}
+
+const status = (project: Project) => project.tasks.map((task) => task.status);
+
+test("sends work on the human's topics to review and closes the rest", () => {
+  const reviewed = work(garden(), bed, [soil]);
+  expect(reviewed.tasks[0]).toMatchObject({ status: "review", doneBy: null });
+  const delegated = work(garden(), bed, []);
+  expect(delegated.tasks[0]).toMatchObject({ status: "done", doneBy: "agent" });
+  const reclaimed = applyHumanAction(delegated, {
+    kind: "task-update",
+    id: bed,
+    patch: { topicIds: [soil] },
+  });
+  expect(reclaimed.tasks[0]).toMatchObject({ status: "review", doneBy: null });
+});
+
+test("keeps the human's topic choice when an agent starts the task", () => {
+  const chosen = applyHumanAction(garden(), {
+    kind: "task-update",
+    id: bed,
+    patch: { topicIds: [soil] },
+  });
+  expect(work(chosen, bed, []).tasks[0].status).toBe("review");
+});
+
+test("lets agents build on unreviewed work and redoes it when a result is sent back", () => {
+  expect(() => work(garden(), seeds, [])).toThrow();
+  let project = work(work(garden(), bed, [soil]), seeds, []);
+  expect(status(project)).toEqual(["review", "done", "todo"]);
+  expect(openBlockers(project.tasks[2], project.tasks)).toEqual([]);
+  expect(unreviewedSources(project.tasks, harvest).map(({ id }) => id)).toEqual([bed]);
+  project = applyHumanAction(project, {
+    kind: "task-send-back",
+    id: bed,
+    text: "Too shallow",
+  });
+  expect(status(project)).toEqual(["todo", "todo", "todo"]);
+  expect(project.tasks.map((task) => task.redoAfter)).toEqual([null, bed, null]);
+  expect(() => work(project, seeds, [])).toThrow();
+  project = work(work(project, bed, [soil]), seeds, []);
+  expect(project.tasks[0].sentBack).toBeNull();
+  expect(project.tasks[1].redoAfter).toBeNull();
+});
+
+test("gives a started task to one agent at a time", () => {
+  const start = { kind: "task-start", taskId: bed, topicIds: [] as string[], takeOver: false } as const;
+  const started = applyAgentAction(garden(), start, "digger");
+  expect(() => applyAgentAction(started, start, "planter")).toThrow();
+  expect(() => applyAgentAction(garden(), start, null)).toThrow();
+  const taken = applyAgentAction(started, { ...start, takeOver: true }, "planter");
+  expect(taken.tasks[0].agentId).toBe("planter");
+  expect(() =>
+    applyAgentAction(taken, { kind: "task-finish", taskId: bed, result: "Dug" }, "digger"),
+  ).toThrow();
+});
+
+test("rejects tasks that block each other", () => {
+  expect(() =>
+    applyHumanAction(garden(), {
+      kind: "task-update",
+      id: bed,
+      patch: { blockedBy: [harvest] },
+    }),
+  ).toThrow();
+});
+
+test("reads tasks saved with a done flag", () => {
+  const saved = (done: boolean) =>
+    projectSchema.parse({ tasks: [{ id: bed, title: "Dig", done }] }).tasks[0];
+  expect(saved(true)).toMatchObject({ status: "done", doneBy: "human" });
+  expect(saved(false).status).toBe("todo");
 });

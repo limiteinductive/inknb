@@ -20,6 +20,7 @@ import type { AsideConnection } from "./aside-reference";
 import { DocumentSession } from "./session";
 import type { Bootstrap, DocumentHost, LoadedDocument } from "./session";
 import type { SourceFormat } from "./native-schema";
+import { captureDocument, restoreDocument } from "./native-document";
 import { pendingSuggestions } from "./suggestions";
 
 import { draftSchema } from "./images";
@@ -581,7 +582,10 @@ export class DocumentLibrary implements DocumentHost {
       .then(() => invoke<void>("store_library", { library }));
     await this.persistence;
   }
-  async newDocument(format: SourceFormat = "markdown"): Promise<void> {
+  async newDocument(
+    format: SourceFormat = "markdown",
+    text = "",
+  ): Promise<DocumentSession> {
     const session = new DocumentSession(this);
     const configuration = this.bootstrap;
     session.update({
@@ -592,11 +596,22 @@ export class DocumentLibrary implements DocumentHost {
       socketPath: configuration?.socketPath ?? "",
       profile: configuration?.profile ?? null,
     });
-    session.changed();
     const path = await invoke<string>("allocate_document", {
       documentId: session.getSnapshot().metadata.documentId,
       format,
     });
+    if (text)
+      session.update({
+        text,
+        metadata: {
+          ...session.getSnapshot().metadata,
+          nativeDocument: captureDocument(
+            restoreDocument(text, path, null),
+            text,
+          ),
+        },
+      });
+    session.changed();
     await session.saveTo(path, false);
     this.register(
       session,
@@ -611,6 +626,7 @@ export class DocumentLibrary implements DocumentHost {
       }),
     );
     this.activate(session.getSnapshot().metadata.documentId);
+    return session;
   }
   async openDocument(path?: string): Promise<void> {
     const reference = path ? parseAsideLink(path) : null;

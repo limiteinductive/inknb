@@ -13,7 +13,7 @@ const targets = new Map<
 >();
 
 const agentControls = new Set([
-  "library.toggle", "library.resize", "library.content", "commands.open", "project.tasks", "project.understanding",
+  "library.toggle", "library.resize", "library.content", "commands.open", "project.tasks", "project.understanding", "project.boundary",
   "navigation.back", "navigation.forward",
   "activity.open", "activity.panel", "activity.back", "activity.open-document",
   "activity.close", "asides", "asides.toggle", "asides.reader", "asides.resize",
@@ -28,7 +28,7 @@ const agentControls = new Set([
   ].map((command) => `command:${command}`),
 ]);
 const agentControlPrefixes = [
-  "library:document:", "library:pinned:", "library:toggle:", "project.document:",
+  "library:document:", "library:pinned:", "library:toggle:", "project.document:", "project.task:",
   "thread:", "thread.passage:", "aside.passage:", "aside.copy:", "aside.actions:",
   "conversation.collapse:", "conversation.scroll:", "composer.scroll:",
   "proposal.review:", "proposal.original:", "proposal.collapse:",
