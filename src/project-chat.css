@@ -49,7 +49,7 @@
   overflow-wrap: anywhere;
 }
 .chat-conversation article {
-  font: var(--text-heading-size)/22px var(--interface-font);
+  font: var(--aside-text-size)/24px var(--interface-font);
 }
 .chat-conversation article[data-author="human"] p {
   white-space: pre-wrap;
@@ -58,7 +58,7 @@
   margin-block-start: var(--space-2);
   font: var(--weight-heading) var(--text-section-size)/var(--text-section-height)
     var(--interface-font);
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 .chat-conversation article {
   display: grid;
@@ -71,8 +71,29 @@
   color: var(--muted);
   font-size: var(--text-detail-size);
 }
+.chat-conversation :is(.response-content, .chat-question) {
+  max-width: 560px;
+}
+.chat-conversation .response-content :is(ul, ol) {
+  padding-inline-start: 20px;
+}
 .chat-conversation .response-content ul {
   list-style: disc;
+}
+.chat-conversation .response-content li::marker {
+  color: var(--muted);
+}
+.chat-conversation .response-content li + li {
+  margin-block-start: var(--space-2);
+}
+.chat-conversation .response-content :is(p, li) {
+  text-wrap: pretty;
+}
+.chat-conversation .response-content a {
+  text-decoration-color: color-mix(in srgb, currentcolor 45%, transparent);
+}
+.chat-conversation .response-content a:hover {
+  text-decoration-color: currentcolor;
 }
 .chat-conversation article[data-author="human"] {
   align-self: flex-end;

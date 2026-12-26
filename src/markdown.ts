@@ -117,7 +117,7 @@ export function renderMarkdown(
       renderer.renderer.render(tokens, renderer.options, {}),
       {
         ALLOWED_URI_REGEXP:
-          /^(?:inknb:\/\/aside\/[\da-f-]{36}\/[\da-f-]{36}$|(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
+          /^(?:inknb:\/\/aside\/[\da-f-]{36}\/[\da-f-]{36}$|inknb:\/\/(?:task|topic|document)\/[\da-f-]{36}$|inknb:\/\/boundary$|(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
       },
     ),
     references,

@@ -36,7 +36,7 @@ function Understanding({ project: { topics, asides } }: { project: Project }) {
       )}
       <ul aria-label="Topics">
         {topics.map((topic) => (
-          <li key={topic.id}>
+          <li key={topic.id} id={`topic-${topic.id}`}>
             <div className="project-row">
               <span className="project-topic">{topic.title}</span>
               {topic.level !== null && (

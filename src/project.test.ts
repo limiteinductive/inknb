@@ -332,3 +332,14 @@ test("sends comments on passages with or without a message", () => {
   expect(project.chat[0].comments).toEqual([comment]);
   expect(projectSchema.parse(project)).toEqual(project);
 });
+
+test("lets agents link only to tasks and topics that exist", () => {
+  const joined = applyAgentAction(empty, join("Neon"), "gemini:1");
+  const project = applyHumanAction(joined, { kind: "task-add", id: bed, title: "Dig" });
+  const link = (id: string) =>
+    ({ kind: "chat-reply", messageId: seeds, text: `See [Dig](inknb://task/${id})`, question: null }) as const;
+  expect(applyAgentAction(project, link(bed), "gemini:1").chat).toHaveLength(1);
+  expect(() => applyAgentAction(project, link(soil), "gemini:1")).toThrow("names no task");
+  const wordy = { ...link(bed), text: "word \n".repeat(80) };
+  expect(() => applyAgentAction(project, wordy, "gemini:1")).toThrow("400 characters");
+});

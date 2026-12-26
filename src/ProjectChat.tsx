@@ -9,6 +9,7 @@ import { CommentList, CommentableText } from "./ChatComments";
 import type { CommentDraft } from "./ChatComments";
 import { AgentPicker, ProviderMark, agentTitle } from "./ProjectAgents";
 import { formatMoment } from "./dates";
+import { openItem } from "./project-links";
 import { renderMarkdown } from "./markdown";
 import "./agent-response.css";
 import { workspace } from "./window-workspace";
@@ -41,8 +42,13 @@ function waitingItems({ tasks, topics, asides }: Project) {
   ];
 }
 
-function AgentText({ text }: { text: string }) {
-  const html = useMemo(() => renderMarkdown(text).html, [text]);
+const numberedName = /(\p{Lu}\p{L}*) (?=\d)/gu;
+
+function AgentText({ text, project }: { text: string; project: Project }) {
+  const html = useMemo(
+    () => renderMarkdown(text.replace(numberedName, "$1\u00a0")).html,
+    [text],
+  );
   return (
     <div
       className="response-content"
@@ -50,10 +56,11 @@ function AgentText({ text }: { text: string }) {
         const link = event.target instanceof Element && event.target.closest("a");
         if (!link) return;
         event.preventDefault();
-        void invoke("open_reference", {
-          documentPath: null,
-          reference: link.getAttribute("href"),
-        }).catch((error) => workspace.fail(error));
+        if (!window.getSelection()?.isCollapsed) return;
+        const reference = link.getAttribute("href") ?? "";
+        void openItem(reference, project)
+          .then((opened) => opened || invoke("open_reference", { documentPath: null, reference }))
+          .catch((error) => workspace.fail(error));
       }}
       dangerouslySetInnerHTML={{ __html: html }}
     />
@@ -153,8 +160,10 @@ export default function ProjectChat({ project, spaceId }: { project: Project; sp
                       setChosen(message.agentId);
                   }}
                 >
-                  <AgentText text={message.text} />
-                  {message.question && <p className="chat-question">{message.question}</p>}
+                  <AgentText text={message.text} project={project} />
+                  {message.question && <p className="chat-question">
+                      {message.question.replace(numberedName, "$1\u00a0")}
+                    </p>}
                 </CommentableText>
               ) : (
                 <div className="chat-message">

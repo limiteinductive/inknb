@@ -124,3 +124,9 @@ Passage annotations use the shared note material, control radius, spacing, and e
 ## Message composer
 
 Chat, task notes, send-back reasons, and aside replies share one message composer. Clicking anywhere in its box focuses the text. The send button stays neutral until there is something to send. The box holds one row until the text wraps, then the controls move below the text. Text scrolls after eleven lines. Unsent text survives leaving the page, but not closing the app. The corner radius follows the round send button plus the inset around it.
+
+## Reading agent messages
+
+Chat text is 15 pixels on a 24 pixel line, about 75 characters wide, and never justified. Paragraphs use `text-wrap: pretty` and the question uses `balance`. A name and its number, such as Stage 1, stay on one line. These follow WCAG 2.2 success criterion 1.4.8 and Chrome's typography guidance. The question is the only semibold line besides list labels.
+
+Agents link to tasks, topics, documents, and the boundary with `inknb://` addresses. A link opens the item in the workspace. The app refuses a message that links to a task or topic that does not exist.

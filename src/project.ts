@@ -163,7 +163,7 @@ export const agentProjectActionSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("chat-reply"),
     messageId: identity,
-    text: z.string().trim().min(1).max(400),
+    text: z.string().trim().min(1).max(2000),
     question: z.string().trim().min(1).max(160).nullable(),
   }),
   z.object({
@@ -472,8 +472,14 @@ export function applyAgentAction(
       throw Error("Join the workspace with project_agent_join before writing here.");
     if (project.chat.some((message) => message.id === action.messageId && message.author === "human"))
       throw Error("messageId already names the human's message.");
-    if (action.text.split("\n").some((line) => line.length > 200))
+    const visible = action.text.replace(/\]\([^)\s]*\)/g, "]");
+    if (visible.length > 400) throw Error("Keep text to at most 400 characters, not counting link addresses.");
+    if (visible.split("\n").some((line) => line.length > 200))
       throw Error("Split text into paragraphs or list items of at most 200 characters.");
+    for (const [link, kind, id] of action.text.matchAll(/inknb:\/\/(task|topic)\/([\da-f-]{36})/gi)) {
+      const items = kind.toLowerCase() === "task" ? project.tasks : project.topics;
+      if (!items.some((item) => item.id === id)) throw Error(`${link} names no ${kind} in this workspace.`);
+    }
     const lastSent = project.chat.map(({ author }) => author).lastIndexOf("human");
     const answered = project.chat.filter(
       (message, index) =>

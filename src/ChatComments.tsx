@@ -40,7 +40,7 @@ function selectedPassage(root: HTMLElement) {
   const range = selection.getRangeAt(0).cloneRange();
   if (!root.contains(range.startContainer)) return null;
   if (!root.contains(range.endContainer)) range.setEnd(root, root.childNodes.length);
-  const quote = selection.toString().trim();
+  const quote = selection.toString().replaceAll("\u00a0", " ").trim();
   const text = range.toString();
   if (!text.trim() || !quote) return null;
   const before = document.createRange();
