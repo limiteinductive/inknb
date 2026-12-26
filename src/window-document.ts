@@ -14,6 +14,7 @@ import type { Binding, Metadata, Selection } from "./domain";
 import { captureAnchor, mapAnchor, proposalAnchorKey } from "./domain";
 import { passageSourceSchema, textRange, mapPassageDrafts } from "./passage-reference";
 import type { AsideAction } from "./aside-actions";
+import type { PreviewAnchor } from "./preview-model";
 import type { HostRequest, DocumentExchange } from "./host-protocol";
 import { documentViewSchema } from "./spaces";
 import type { DocumentViewState } from "./spaces";
@@ -35,6 +36,7 @@ export class WindowDocument extends DocumentReader {
   private sendingSelection = false;
   private confirmed: SessionState;
   private confirmedDocument: DocumentNode;
+  private hasHeldText = false;
 
   constructor(
     host: DocumentHost,
@@ -88,6 +90,15 @@ export class WindowDocument extends DocumentReader {
     this.model.commit(transaction);
   }
 
+  get opensPreview(): boolean {
+    return !this.hasHeldText && Boolean(this.state.metadata.preview);
+  }
+
+  override update(patch: Partial<SessionState>): void {
+    if (patch.text?.trim()) this.hasHeldText = true;
+    super.update(patch);
+  }
+
   prepareModel(): void {
     this.model = new NativeDocumentModel(this, [
       collab({ version: this.version, clientID: this.clientId }),
@@ -112,6 +123,7 @@ export class WindowDocument extends DocumentReader {
         ...exchange.state,
         ...documentViewSchema.parse(current),
         asideNarrow: current.asideNarrow,
+        mainPreview: current.mainPreview,
         dirty: false,
         epoch: current.epoch + 1,
       });
@@ -187,6 +199,7 @@ export class WindowDocument extends DocumentReader {
         drafts: local.drafts,
         pendingSource: this.pendingWriting(),
         asideNarrow: local.asideNarrow,
+        mainPreview: local.mainPreview,
         ...resolvedAsideView({ ...local, metadata: state.metadata }, state.metadata.threads
           .filter((thread) => thread.resolved && local.metadata.threads.some((previous) => previous.id === thread.id && !previous.resolved))
           .map((thread) => thread.id)),
@@ -405,6 +418,31 @@ export class WindowDocument extends DocumentReader {
     );
   }
 
+  override revealPreview(anchor: PreviewAnchor): void {
+    if (!this.opensPreview) {
+      super.revealPreview(anchor);
+      return;
+    }
+    const latest = this.state.metadata.preview?.artifactId;
+    this.update({
+      mainPreview: {
+        artifactId: anchor.artifactId === latest ? null : anchor.artifactId,
+        location: { ...anchor },
+        selection: null,
+      },
+      focus: false,
+    });
+  }
+
+  override revealSource(identity: string): void {
+    super.revealSource(identity);
+    const thread = this.getSnapshot().metadata.threads.find(
+      (thread) => thread.id === identity,
+    );
+    if (this.opensPreview && thread?.previewAnchor && !thread.resolved)
+      this.revealPreview(thread.previewAnchor);
+  }
+
   resolve(threadId: string, restoreFocus = true): void {
     const surface = this.surface;
     const focused = document.activeElement;
@@ -527,9 +565,14 @@ export class WindowDocument extends DocumentReader {
   override async command(command: string): Promise<void> {
     if (formattingCommands[command]) {
       const state = this.getSnapshot();
-      if (!state.pageVisible || !state.metadata.page) this.view?.format(command);
+      if (!this.opensPreview && (!state.pageVisible || !state.metadata.page)) this.view?.format(command);
       return;
     }
+    if (this.opensPreview && command === "comment-region") {
+      this.surface?.dom.dispatchEvent(new Event("inknb-preview-region"));
+      return;
+    }
+    if (this.opensPreview && command === "find") return;
     if (command === "selection-comment") {
       if (this.sendingSelection) return;
       const model = this.model;

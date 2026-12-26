@@ -47,6 +47,7 @@ import "./document-review.css";
 
 const DetachedPreview = lazy(() => import("./DetachedPreview"));
 const DocumentPage = lazy(() => import("./DocumentPage"));
+const PreviewPage = lazy(() => import("./PreviewPage"));
 
 const DocumentApp = memo(function DocumentApp({ active }: { active: boolean }) {
   const session = useDocumentSession();
@@ -59,8 +60,7 @@ const DocumentApp = memo(function DocumentApp({ active }: { active: boolean }) {
     profile: state.profile,
     focus: state.focus,
     placement: state.preferences.placement,
-    pageVisible: state.pageVisible,
-    hasPage: Boolean(state.metadata.page),
+    surface: state.pageVisible && state.metadata.page ? "page" : session.opensPreview ? "preview" : "editor",
   }), sameFields);
   const library = useSyncExternalStoreWithSelector(
     workspace.subscribe,
@@ -139,8 +139,9 @@ const DocumentApp = memo(function DocumentApp({ active }: { active: boolean }) {
         <main className="workspace">
           <DocumentOutline active={active} />
           <div className="writing-region">
-            <div className="editor-host" ref={editorHost} hidden={state.pageVisible && state.hasPage} />
-            {state.pageVisible && state.hasPage && <Suspense fallback={<p className="preview-placeholder">Opening page…</p>}><DocumentPage /></Suspense>}
+            <div className="editor-host" ref={editorHost} hidden={state.surface !== "editor"} />
+            {state.surface === "preview" && <Suspense fallback={<p className="preview-placeholder">Loading preview…</p>}><PreviewPage /></Suspense>}
+            {state.surface === "page" && <Suspense fallback={<p className="preview-placeholder">Opening page…</p>}><DocumentPage /></Suspense>}
           </div>
         </main>
       </AsideLayout>

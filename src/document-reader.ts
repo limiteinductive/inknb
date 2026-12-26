@@ -73,6 +73,7 @@ export abstract class DocumentReader {
     previewRuntime: null,
     previewArtifactId: null,
     previewLocation: null,
+    mainPreview: { artifactId: null, location: null, selection: null },
     focus: false,
     previewHost: "main",
     sourceScrollTop: 0,
@@ -285,6 +286,14 @@ export abstract class DocumentReader {
       if (composer) revealAsideComposer(composer, this.state.preferences.reduce_motion);
       return;
     }
+    const previewSelection = this.state.mainPreview.selection;
+    if (scope === "selection" && previewSelection) {
+      this.startPreviewComment(
+        previewSelection.anchor,
+        previewSelection.information,
+      );
+      return;
+    }
     this.view?.refresh();
     const viewport = this.surface ? documentScroll(this.surface.dom) : null;
     this.update({
@@ -371,6 +380,7 @@ export abstract class DocumentReader {
       composerAnchor: source,
       composerPreviewAnchor: anchor,
       previewSelection: null,
+      mainPreview: { ...this.state.mainPreview, selection: null },
     });
     this.view?.refresh();
   }

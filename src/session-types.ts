@@ -109,6 +109,7 @@ export interface SessionState {
   } | null;
   previewArtifactId: string | null;
   previewLocation: PreviewAnchor | null;
+  mainPreview: MainPreview;
   focus: boolean;
   previewHost: "main" | "detached";
   sourceScrollTop: number;
@@ -121,6 +122,16 @@ export interface SessionState {
   commandPath: string;
   codexPath: string;
   socketPath: string;
+}
+
+export interface MainPreview {
+  artifactId: string | null;
+  location: PreviewAnchor | null;
+  selection: {
+    information: PreviewInfo;
+    anchor: PreviewAnchor;
+    bounds: { left: number; top: number; right: number; bottom: number };
+  } | null;
 }
 
 export interface AsideViewContext {

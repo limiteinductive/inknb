@@ -54,7 +54,7 @@ export default function CommandPalette({ session }: { session?: WindowDocument }
     { id: "activity", label: "Notifications" },
     { id: "decisions", label: "Decisions" },
     ...(state ? [
-      ...formattingEntries.map(entry => ({ id: entry.id, label: entry.label, disabled: !session?.view || Boolean(state.pageVisible && state.metadata.page) || !formattingCommands[entry.id](session.view.editor.state) })),
+      ...formattingEntries.map(entry => ({ id: entry.id, label: entry.label, disabled: !session?.view || session.opensPreview || Boolean(state.pageVisible && state.metadata.page) || !formattingCommands[entry.id](session.view.editor.state) })),
       { id: "comment", label: "Add aside" },
       { id: "asides", label: state.asidesOpen && !state.focus ? "Hide asides" : "Show asides" },
       { id: "review", label: `Review suggestions${proposals.length ? ` (${proposals.length})` : ""}`, disabled: !proposals.length },
@@ -65,7 +65,7 @@ export default function CommandPalette({ session }: { session?: WindowDocument }
       { id: "resources", label: "Linked resources" },
       { id: "agents", label: "Agent connections" },
       { id: "focus", label: state.focus ? "Leave focus mode" : "Enter focus mode" },
-      { id: "find", label: "Find in document…" },
+      { id: "find", label: "Find in document…", disabled: session?.opensPreview },
       { id: "save", label: "Save document" },
       { id: "save-as", label: "Save document as…" },
       ...(state.metadata.page ? [{ id: "page", label: state.pageVisible ? "Show prose" : "Show document page" }] : []),

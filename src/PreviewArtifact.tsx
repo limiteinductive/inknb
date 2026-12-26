@@ -3,21 +3,18 @@ import { documentScroll } from "./document-scroll";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { z } from "zod";
-import {
-  getDocument,
-  GlobalWorkerOptions,
-} from "pdfjs-dist/legacy/build/pdf.mjs";
 import type {
   PDFDocumentLoadingTask,
   PDFDocumentProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
-import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import {
   EventBus,
   PDFLinkService,
   PDFViewer,
 } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
+import { openPdf, pdfProblem } from "./pdf-document";
+import { locatePassage } from "./pdf-passage";
 import {
   previewAnchorSchema,
   previewInfoSchema,
@@ -38,8 +35,6 @@ import { pageNodeBoundsSchema } from "./document-page";
 import type { PageNodeBounds } from "./document-page";
 import type { NativeObject } from "./native-schema";
 
-GlobalWorkerOptions.workerSrc = workerUrl;
-
 export interface PreviewBounds {
   left: number;
   top: number;
@@ -57,6 +52,7 @@ export interface ArtifactProps {
   suggestions?: PreviewSuggestion[];
   suggestionFocus?: string | null;
   regionSelecting: boolean;
+  fitWidth?: boolean;
   onReference: (reference: string) => void;
   onProgress: (information: PreviewInfo, progress: number) => void;
   location: PreviewAnchor | null;
@@ -363,6 +359,8 @@ function HtmlArtifact(props: ArtifactProps) {
   );
 }
 
+const toolbarClearance = 64;
+
 function PdfArtifact(props: ArtifactProps) {
   const session = useAsideSession();
   const passageRanges = useRef<{ id: string; range: Range }[]>([]);
@@ -484,34 +482,17 @@ function PdfArtifact(props: ArtifactProps) {
       });
       let passageBounds: DOMRect | null = null;
       if (aside.quote) {
-        const nodes: { node: Node; offset: number }[] = [];
-        let text = "";
-        const walker = document.createTreeWalker(
-          page.querySelector(".textLayer") ?? page,
-          NodeFilter.SHOW_TEXT,
+        const pages = aside.target.regions.flatMap(
+          ({ page }) =>
+            element.querySelector<HTMLElement>(
+              `[data-page-number="${page}"]`,
+            ) ?? [],
         );
-        while (walker.nextNode()) {
-          const node = walker.currentNode;
-          for (
-            let offset = 0;
-            offset < (node.textContent?.length ?? 0);
-            offset++
-          ) {
-            const character = node.textContent![offset];
-            if (/\s/.test(character)) continue;
-            nodes.push({ node, offset });
-            text += character;
-          }
-        }
-        const quote = aside.quote.replace(/\s/g, "");
-        const start = text.indexOf(quote);
-        if (start >= 0 && quote.length) {
-          const range = document.createRange();
-          range.setStart(nodes[start].node, nodes[start].offset);
-          range.setEnd(
-            nodes[start + quote.length - 1].node,
-            nodes[start + quote.length - 1].offset + 1,
-          );
+        const range = locatePassage(pages, aside.quote, {
+          left: bounds.left + region.rectangle.left * bounds.width,
+          top: bounds.top + region.rectangle.top * bounds.height,
+        });
+        if (range) {
           passageBounds = range.getBoundingClientRect();
           if (aside.expanded) quietRanges.push(range);
           passageRanges.current.push({ id: aside.id, range });
@@ -596,10 +577,20 @@ function PdfArtifact(props: ArtifactProps) {
     const location = target.regions[0];
     void controller.pagesPromise.then(() => {
       if (viewer.current !== controller || !container.current) return;
-      controller.currentPageNumber = location.page;
       const page = container.current.querySelector<HTMLElement>(
         `[data-page-number="${location.page}"]`,
       );
+      if (page) {
+        const bounds = page.getBoundingClientRect();
+        const visible = documentScroll(
+          container.current,
+        ).getBoundingClientRect();
+        const top = bounds.top + location.rectangle.top * bounds.height;
+        const bottom = top + location.rectangle.height * bounds.height;
+        if (top >= visible.top + toolbarClearance && bottom <= visible.bottom)
+          return;
+      }
+      controller.currentPageNumber = location.page;
       if (page)
         documentScroll(container.current).scrollTo({
           top:
@@ -607,7 +598,7 @@ function PdfArtifact(props: ArtifactProps) {
             page.getBoundingClientRect().top -
             documentScroll(container.current).getBoundingClientRect().top +
             location.rectangle.top * page.offsetHeight -
-            40,
+            toolbarClearance,
           behavior: "instant",
         });
     });
@@ -641,13 +632,30 @@ function PdfArtifact(props: ArtifactProps) {
       const page = rendered.getPageView(0);
       const width = page.viewport.width / rendered.currentScale;
       const height = page.viewport.height / rendered.currentScale;
+      const viewportTop = viewport.getBoundingClientRect().top;
+      const readingPage = [
+        ...element.querySelectorAll<HTMLElement>("[data-page-number]"),
+      ].find(
+        (candidate) => candidate.getBoundingClientRect().bottom > viewportTop,
+      );
+      const pageBounds = readingPage?.getBoundingClientRect();
+      const readingFraction = pageBounds
+        ? (viewportTop - pageBounds.top) / pageBounds.height
+        : 0;
+      const { scrollTop } = viewport;
       rendered.currentScale =
+        !callbacks.current.fitWidth &&
         element.clientWidth > viewport.clientHeight
           ? Math.min(
               (element.clientWidth - 16) / width,
               (viewport.clientHeight - 32) / height,
             )
           : (element.clientWidth - 16) / width;
+      viewport.scrollTop = scrollTop;
+      if (!readingPage || readingFraction <= 0) return;
+      const resized = readingPage.getBoundingClientRect();
+      viewport.scrollTop +=
+        resized.top + readingFraction * resized.height - viewportTop;
     };
     events.on("pagesinit", () => {
       resizePages();
@@ -710,19 +718,7 @@ function PdfArtifact(props: ArtifactProps) {
     })
       .then(async (encoded) => {
         if (cancelled) return;
-        loading = getDocument({
-          data: Uint8Array.from(atob(encoded), (value) => value.charCodeAt(0)),
-          enableXfa: false,
-          standardFontDataUrl: new URL(
-            "pdfjs/standard_fonts/",
-            document.baseURI,
-          ).href,
-          cMapUrl: new URL("pdfjs/cmaps/", document.baseURI).href,
-          cMapPacked: true,
-          iccUrl: new URL("pdfjs/iccs/", document.baseURI).href,
-          wasmUrl: new URL("pdfjs/wasm/", document.baseURI).href,
-          verbosity: 0,
-        });
+        loading = openPdf(encoded);
         const pdfDocument = await loading.promise;
         if (cancelled) return;
         if (
@@ -740,10 +736,15 @@ function PdfArtifact(props: ArtifactProps) {
       .catch((error) => {
         void loading?.destroy();
         if (!cancelled)
-          callbacks.current.onError(props.info.artifactId, String(error));
+          callbacks.current.onError(props.info.artifactId, pdfProblem(error));
       });
+    const selectionChanged = () => {
+      if (getSelection()?.isCollapsed) callbacks.current.onClear();
+    };
+    document.addEventListener("selectionchange", selectionChanged);
     return () => {
       cancelled = true;
+      document.removeEventListener("selectionchange", selectionChanged);
       resize.disconnect();
       viewport.removeEventListener("scroll", progress);
       host?.removeEventListener("inknb-aside-focus", reportProgress);
@@ -955,25 +956,14 @@ function PdfArtifact(props: ArtifactProps) {
           focusAside(event.currentTarget, identity);
           return;
         }
-        const viewport = documentScroll(event.currentTarget);
-        const base = viewport.getBoundingClientRect();
+        const base = (
+          event.currentTarget.offsetParent ?? event.currentTarget
+        ).getBoundingClientRect();
         setRectangle({
-          left:
-            Math.min(region.current.left, event.clientX) -
-            base.left +
-            viewport.scrollLeft,
-          top:
-            Math.min(region.current.top, event.clientY) -
-            base.top +
-            viewport.scrollTop,
-          right:
-            Math.max(region.current.left, event.clientX) -
-            base.left +
-            viewport.scrollLeft,
-          bottom:
-            Math.max(region.current.top, event.clientY) -
-            base.top +
-            viewport.scrollTop,
+          left: Math.min(region.current.left, event.clientX) - base.left,
+          top: Math.min(region.current.top, event.clientY) - base.top,
+          right: Math.max(region.current.left, event.clientX) - base.left,
+          bottom: Math.max(region.current.top, event.clientY) - base.top,
         });
       }}
       onPointerCancel={() => {

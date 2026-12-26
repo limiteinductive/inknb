@@ -679,6 +679,8 @@ class AppHost {
       }
       result = await session.control(request.method, request.parameters);
     }
+    if (request.kind === "preview-status")
+      await session.previewAction(request.action);
     if (request.kind === "decision-answer")
       result = await session.transact(async () => {
         await session.answerDecision(request.decisionId, request.option, request.text);

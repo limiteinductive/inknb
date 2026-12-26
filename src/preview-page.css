@@ -1,0 +1,31 @@
+.document-body:has(.preview-page) {
+  --document-column-width: var(--preview-page-width);
+}
+.preview-page {
+  width: 100%;
+  max-width: var(--preview-page-width);
+  min-height: 65vh;
+  margin-inline: auto;
+}
+.preview-page .preview-panel:focus-visible {
+  outline: none;
+}
+.preview-page .preview-status {
+  position: sticky;
+  top: var(--toolbar-height, 52px);
+  z-index: 3;
+  width: max-content;
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--material-note);
+  box-shadow: var(--elevation-card);
+}
+.preview-page-error {
+  margin: var(--space-6);
+  color: var(--danger);
+  font: var(--text-detail-size)/var(--text-detail-height) var(--interface-font);
+}
+.document-stack:has(.preview-page) .library-reveal .icon-button {
+  background: var(--surface);
+}

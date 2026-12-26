@@ -8,6 +8,7 @@ import type { SpacesState } from "./spaces";
 import { bindingSchema, asideReferenceSchema } from "./domain";
 import { asideActionSchema } from "./aside-actions";
 import { documentViewSchema } from "./spaces";
+import { previewStatusSchema } from "./preview-model";
 import { resourceActionSchema } from "./resources";
 import { humanProjectActionSchema } from "./project";
 
@@ -44,6 +45,11 @@ export const hostRequestSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("pomodoro"), running: z.boolean() }),
   z.object({ kind: z.literal("search"), query: z.string() }),
   z.object({ kind: z.literal("decision-answer"), documentId: z.string().uuid(), decisionId: z.string().uuid(), option: z.number().int().nonnegative().nullable(), text: z.string() }),
+  z.object({
+    kind: z.literal("preview-status"),
+    documentId: z.string().uuid(),
+    action: previewStatusSchema,
+  }),
   z.object({ kind: z.literal("open-aside"), reference: asideReferenceSchema }),
   z.object({ kind: z.literal("open-document"), documentId: z.string().uuid() }),
   z.object({ kind: z.literal("resource"), documentId: z.string().uuid(), action: resourceActionSchema }),

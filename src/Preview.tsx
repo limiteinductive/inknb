@@ -44,6 +44,7 @@ export default function Preview({
   state,
   onAction,
   detached = false,
+  embedded = false,
   windowFullscreen = false,
   toolbarHost,
   documentActions,
@@ -52,6 +53,7 @@ export default function Preview({
   state: PreviewState;
   onAction: (action: PreviewAction) => void;
   detached?: boolean;
+  embedded?: boolean;
   windowFullscreen?: boolean;
   toolbarHost?: HTMLElement | null;
   documentActions?: ReactNode;
@@ -92,7 +94,9 @@ export default function Preview({
   const [asideLocation, setAsideLocation] = useState<PreviewAnchor | null>(
     null,
   );
-  const locatedAside = useRef<string | null>(null);
+  const locatedAside = useRef<string | null>(
+    embedded ? state.activeThread : null,
+  );
   const lastDesired = useRef(desired);
   useEffect(() => {
     if (lastDesired.current !== desired) locatedAside.current = null;
@@ -165,6 +169,17 @@ export default function Preview({
   const displayedRef = useRef(displayed);
   displayedRef.current = displayed;
   const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const host = embedded ? panel.current?.parentElement : null;
+    if (!host) return;
+    const start = () => {
+      clear();
+      setRegionSelecting(true);
+      panel.current?.focus({ preventScroll: true });
+    };
+    host.addEventListener("inknb-preview-region", start);
+    return () => host.removeEventListener("inknb-preview-region", start);
+  }, [embedded]);
   useLayoutEffect(() => {
     const element = panel.current;
     if (!element || !active) return;
@@ -357,6 +372,50 @@ export default function Preview({
   const updating =
     state.metadata.previewBuild?.status === "building" ||
     (desired && displayed !== desired && !runtimeError);
+  const notable =
+    capturing ||
+    regionSelecting ||
+    older ||
+    (state.previewInformation &&
+      (runtimeError || state.metadata.previewBuild?.status === "failed"));
+  const status = (
+    <div className="preview-status" role="status">
+      {capturing ? (
+        <span>Capturing region…</span>
+      ) : regionSelecting ? (
+        <span>Drag a region · Esc to cancel</span>
+      ) : older ? (
+        <>
+          <span>
+            {displayed === desired
+              ? "Earlier preview"
+              : "Loading earlier preview…"}
+          </span>
+          <Button
+            className="text-button"
+            data-inknb-control="preview.latest"
+            onPress={() => onAction({ kind: "latest" })}
+          >
+            Latest
+          </Button>
+        </>
+      ) : runtimeError || state.metadata.previewBuild?.status === "failed" ? (
+        <span
+          title={
+            state.previewRuntime?.error ??
+            state.metadata.previewBuild?.message ??
+            undefined
+          }
+        >
+          Preview update failed
+        </span>
+      ) : updating ? (
+        "Updating…"
+      ) : behind ? (
+        "Earlier text"
+      ) : null}
+    </div>
+  );
   const heading = (
     <div className="preview-heading" data-tauri-drag-region>
       {detached && (
@@ -364,42 +423,7 @@ export default function Preview({
           {state.title}
         </span>
       )}
-      <div className="preview-status" role="status">
-        {capturing ? (
-          <span>Capturing region…</span>
-        ) : regionSelecting ? (
-          <span>Drag a region · Esc to cancel</span>
-        ) : older ? (
-          <>
-            <span>
-              {displayed === desired
-                ? "Earlier preview"
-                : "Loading earlier preview…"}
-            </span>
-            <Button
-              className="text-button"
-              data-inknb-control="preview.latest"
-              onPress={() => onAction({ kind: "latest" })}
-            >
-              Latest
-            </Button>
-          </>
-        ) : runtimeError || state.metadata.previewBuild?.status === "failed" ? (
-          <span
-            title={
-              state.previewRuntime?.error ??
-              state.metadata.previewBuild?.message ??
-              undefined
-            }
-          >
-            Preview update failed
-          </span>
-        ) : updating ? (
-          "Updating…"
-        ) : behind ? (
-          "Earlier text"
-        ) : null}
-      </div>
+      {status}
       <div className="preview-actions">
         {documentActions}
         <IconButton
@@ -442,6 +466,7 @@ export default function Preview({
       id={`preview-${state.metadata.documentId}`}
       className={`preview-panel ${toolbarHost ? "preview-toolbar-external" : ""} ${regionSelecting ? "selecting-region" : ""}`}
       aria-label="Reading preview"
+      tabIndex={embedded ? -1 : undefined}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();
@@ -449,17 +474,23 @@ export default function Preview({
         escape();
       }}
     >
-      {toolbarHost ? createPortal(heading, toolbarHost) : heading}
-      <div
-        className="preview-reading-progress"
-        role="progressbar"
-        aria-label="Reading progress"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(readingProgress * 100)}
-      >
-        <span style={{ transform: `scaleX(${readingProgress})` }} />
-      </div>
+      {embedded
+        ? notable && status
+        : toolbarHost
+          ? createPortal(heading, toolbarHost)
+          : heading}
+      {!embedded && (
+        <div
+          className="preview-reading-progress"
+          role="progressbar"
+          aria-label="Reading progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(readingProgress * 100)}
+        >
+          <span style={{ transform: `scaleX(${readingProgress})` }} />
+        </div>
+      )}
       <div
         className={`preview-content ${desired ? "has-artifact" : ""}`}
         data-inknb-control="preview.content"
@@ -514,6 +545,7 @@ export default function Preview({
               suggestionFocus={state.reviewOpen ? state.reviewProposalId : null}
               active={active}
               regionSelecting={regionSelecting && artifactId === displayed}
+              fitWidth={embedded}
               onReference={reference}
               location={
                 state.previewLocation?.artifactId === artifactId
@@ -532,7 +564,7 @@ export default function Preview({
             />
           </div>
         ))}
-        {desired && !displayed && (
+        {desired && !displayed && !(embedded && runtimeError) && (
           <p className="preview-placeholder">
             {runtimeError
               ? "Your agent can inspect the preview error."
