@@ -3,7 +3,6 @@ import type { KeyboardEvent } from "react";
 import { Button, Checkbox } from "react-aria-components";
 import { BookOpenCheck, Check, ListChecks, Plus } from "lucide-react";
 import { formatDay, isPastDay } from "./dates";
-import IconButton from "./IconButton";
 import type {
   HumanProjectAction,
   Project,
@@ -120,13 +119,13 @@ function Aside({ aside }: { aside: ProjectAside }) {
     <aside className="project-aside" aria-label={aside.kind}>
       <header>
         <strong>{aside.kind}</strong>
-        <IconButton
-          icon={Check}
-          label="Resolve"
-          appearance="glyph"
-          agentControl={`project.resolve:${aside.id}`}
+        <Button
+          className="text-button"
+          data-inknb-control={`project.resolve:${aside.id}`}
           onPress={() => void act({ kind: "aside-resolve", id: aside.id })}
-        />
+        >
+          Resolve
+        </Button>
       </header>
       {aside.messages.map((message) => (
         <p key={message.id} data-author={message.author}>
@@ -160,9 +159,9 @@ const levels = [
   "Unaware",
   "Heard of it",
   "Can follow",
-  "With help",
-  "Independently",
-  "Edge cases",
+  "Can do with help",
+  "Can do alone",
+  "Knows edge cases",
 ];
 
 function OpenAsides({ asides, target }: { asides: ProjectAside[]; target: string }) {

@@ -25,7 +25,7 @@ export default function AgentConnections({ open, onOpenChange }: { open: boolean
             <div className="connected-agent" key={agent.id}>
               <strong>{agentAttribution(agent)}</strong>
               <details>
-                <summary>{agent.provider} session</summary>
+                <summary>Session details</summary>
                 <code>{agent.sessionId}</code>
                 <span>Self-declared identity</span>
               </details>
@@ -43,9 +43,10 @@ export default function AgentConnections({ open, onOpenChange }: { open: boolean
                     Open session
                   </Button>
                 )}
-                <Button
+                {state.metadata.defaultAgentId === agent.id ? (
+                  <span className="agent-default">Default recipient</span>
+                ) : <Button
                   className="text-button"
-                  isDisabled={state.metadata.defaultAgentId === agent.id}
                   onPress={() =>
                     void session
                       .control("agent_default", {
@@ -55,10 +56,8 @@ export default function AgentConnections({ open, onOpenChange }: { open: boolean
                       .catch((error) => session.fail(error))
                   }
                 >
-                  {state.metadata.defaultAgentId === agent.id
-                    ? "Default recipient"
-                    : "Make default"}
-                </Button>
+                  Make default
+                </Button>}
                 <Button
                   className="text-button"
                   onPress={() =>
@@ -81,12 +80,12 @@ export default function AgentConnections({ open, onOpenChange }: { open: boolean
               <details open={consumer.state === "retrying" || consumer.state === "failed"}>
                 <summary>
                   {consumer.state === "retrying"
-                    ? `Hook retrying (attempt ${consumer.attempts})`
+                    ? `Retrying, attempt ${consumer.attempts}`
                     : consumer.state === "failed"
-                      ? "Hook failed"
+                      ? "Failed"
                       : consumer.connected
-                        ? "Hook active"
-                        : "Hook disconnected"}
+                        ? "Connected"
+                        : "Not connected"}
                 </summary>
                 <code>{consumer.target}</code>
                 {consumer.error && <span>{consumer.error}</span>}

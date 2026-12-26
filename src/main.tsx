@@ -218,7 +218,19 @@ function App() {
     void workspace.initialize().catch((error) => workspace.fail(error));
   }, []);
   useEffect(() => {
-    const resize = () => setWindowWidth(window.innerWidth);
+    let compact = window.innerWidth <= compactLibraryWidth;
+    let reopen = false;
+    const resize = () => {
+      const next = window.innerWidth <= compactLibraryWidth;
+      if (next !== compact) {
+        const { sidebarOpen } = workspace.getSnapshot();
+        if (next) reopen = sidebarOpen;
+        if (next ? sidebarOpen : reopen)
+          workspace.update({ sidebarOpen: !next });
+        compact = next;
+      }
+      setWindowWidth(window.innerWidth);
+    };
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);

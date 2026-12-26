@@ -104,7 +104,7 @@ export default function LinkedResources({ open, onOpenChange }: { open: boolean;
             );
           })}
           {resources?.items.length === 0 && (
-            <PanelEmpty>No linked resources.</PanelEmpty>
+            <PanelEmpty>Your agents can link documents, files and web pages here.</PanelEmpty>
           )}
           {Boolean(resources?.backlinks.length) && (
             <>

@@ -12,6 +12,11 @@
   display: grid;
   font-size: var(--text-detail-size);
 }
+.agent-default {
+  align-self: center;
+  color: var(--muted);
+  font-size: var(--text-detail-size);
+}
 .agent-actions {
   display: flex;
   flex-wrap: wrap;
@@ -147,4 +152,7 @@
 }
 .decision-card textarea::placeholder {
   color: var(--placeholder);
+}
+[data-asides-narrow="true"] .decision-options {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
