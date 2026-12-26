@@ -80,7 +80,7 @@ export const chatMessageSchema = z.object({
   author: z.enum(["human", "agent"]),
   agentId: z.string().nullable().default(null),
   text,
-  asks: z.boolean().default(false),
+  question: text.nullable().default(null),
   to: z.string().nullable().default(null),
   createdAt: z.string(),
 });
@@ -151,8 +151,8 @@ export const agentProjectActionSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("chat-reply"),
     messageId: identity,
-    text: short,
-    asks: z.boolean(),
+    text: z.string().trim().min(1).max(400),
+    question: z.string().trim().min(1).max(160).nullable(),
   }),
   z.object({
     kind: z.literal("agent-join"),
@@ -205,7 +205,7 @@ export function awaitsHuman(aside: ProjectAside): boolean {
 
 export function awaitsAnswer(project: Project): boolean {
   const lastSent = project.chat.map(({ author }) => author).lastIndexOf("human");
-  return project.chat.slice(lastSent + 1).some(({ asks }) => asks);
+  return project.chat.slice(lastSent + 1).some(({ question }) => question !== null);
 }
 
 function record(
@@ -285,7 +285,7 @@ export function applyHumanAction(
           author: "human",
           agentId: null,
           text: action.text,
-          asks: false,
+          question: null,
           to: action.to,
           createdAt: new Date().toISOString(),
         },
@@ -457,6 +457,8 @@ export function applyAgentAction(
       throw Error("Join the workspace with project_agent_join before writing here.");
     if (project.chat.some((message) => message.id === action.messageId && message.author === "human"))
       throw Error("messageId already names the human's message.");
+    if (action.text.split("\n").some((line) => line.length > 200))
+      throw Error("Split text into paragraphs or list items of at most 200 characters.");
     const lastSent = project.chat.map(({ author }) => author).lastIndexOf("human");
     const answered = project.chat.filter(
       (message, index) => index <= lastSent || message.agentId !== agentId,
@@ -471,7 +473,7 @@ export function applyAgentAction(
           author: "agent",
           agentId,
           text: action.text,
-          asks: action.asks,
+          question: action.question,
           to: null,
           createdAt: new Date().toISOString(),
         },

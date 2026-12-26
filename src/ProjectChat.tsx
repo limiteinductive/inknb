@@ -1,11 +1,14 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { Button } from "react-aria-components";
 import { awaitsHuman } from "./project";
 import type { Project } from "./project";
 import { Composer } from "./ProjectTasks";
 import { perform } from "./ProjectAside";
-import { AgentPicker, agentTitle } from "./ProjectAgents";
+import { AgentPicker, ProviderMark, agentTitle } from "./ProjectAgents";
 import { formatMoment } from "./dates";
+import { renderMarkdown } from "./markdown";
+import "./agent-response.css";
 import { workspace } from "./window-workspace";
 import "./project-chat.css";
 
@@ -34,6 +37,25 @@ function waitingItems({ tasks, topics, asides }: Project) {
   ];
 }
 
+function AgentText({ text }: { text: string }) {
+  const html = useMemo(() => renderMarkdown(text).html, [text]);
+  return (
+    <div
+      className="response-content"
+      onClick={(event) => {
+        const link = event.target instanceof Element && event.target.closest("a");
+        if (!link) return;
+        event.preventDefault();
+        void invoke("open_reference", {
+          documentPath: null,
+          reference: link.getAttribute("href"),
+        }).catch((error) => workspace.fail(error));
+      }}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
 export default function ProjectChat({ project }: { project: Project }) {
   const [allMessages, setAllMessages] = useState(false);
   const [allItems, setAllItems] = useState(false);
@@ -55,7 +77,7 @@ export default function ProjectChat({ project }: { project: Project }) {
       .slice(0, index)
       .filter((message) => message.author === "human")
       .at(-1);
-    return to && previous && previous.to !== to ? `To ${agentTitle(to, agents)}` : null;
+    return agents.length > 1 && to && previous && previous.to !== to ? `To ${agentTitle(to, agents)}` : null;
   };
   const last = project.chat.at(-1)?.id;
   useLayoutEffect(() => {
@@ -63,7 +85,7 @@ export default function ProjectChat({ project }: { project: Project }) {
     if (page) page.scrollTop = page.scrollHeight;
   }, [last]);
   return (
-    <div className="chat">
+    <div className="chat" data-empty={chat.length === 0 || undefined}>
       <h1 id="project-heading">Chat</h1>
       {waiting.length > 0 && (
         <section className="chat-waiting" aria-labelledby="chat-waiting">
@@ -98,11 +120,22 @@ export default function ProjectChat({ project }: { project: Project }) {
               data-author={message.author}
               title={formatMoment(message.createdAt)}
             >
-              {agents.length > 1 && heading(index) && <small>{heading(index)}</small>}
-              <p>{message.text}</p>
+              {heading(index) && (
+                <small>
+                  {message.agentId && <ProviderMark agentId={message.agentId} />}
+                  {heading(index)}
+                </small>
+              )}
+              {message.author === "agent" ? (
+                <AgentText text={message.text} />
+              ) : (
+                <p>{message.text}</p>
+              )}
+              {message.question && <p className="chat-question">{message.question}</p>}
             </article>
           ))}
         </div>
+        {chat.length === 0 && <h2>Start a conversation</h2>}
         <div className="chat-composer" ref={end}>
           <Composer
             label="Write a message"

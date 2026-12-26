@@ -37,7 +37,7 @@ export function agentTitle(agentId: string | null, agents: ProjectAgent[]): stri
   return agents.find(({ id }) => id === agentId)?.name ?? providerName(agentId);
 }
 
-function ProviderMark({ agentId }: { agentId: string }) {
+export function ProviderMark({ agentId }: { agentId: string }) {
   const mark = providers[providerOf(agentId)]?.mark;
   if (!mark) return <Bot size={14} strokeWidth={1.6} aria-hidden="true" />;
   return (

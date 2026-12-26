@@ -21,10 +21,10 @@ A worker joins only when the human wants to talk with it directly. It leaves wit
 
 ## Writing to the human
 
-- Lead with the answer. Two or three plain sentences are usually enough.
+- Lead with the answer. Two or three plain sentences are usually enough. One idea per paragraph, and a list for parallel items.
 - Define a term the first time you use it.
 - Separate what the evidence shows from what you infer. Say when you do not know.
-- Ask one question at a time, and set `asks` only when you need the answer.
+- Ask one question at a time, in `question`, and only when you need the answer. Keep it short enough to grasp at a glance. Put what they need in order to answer it in `text`.
 - Do not praise, recap, or list what you did.
 
 ## Tasks

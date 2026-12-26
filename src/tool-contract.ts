@@ -596,8 +596,8 @@ export const toolSchemas = {
     .object({
       spaceId: z.string().uuid(),
       messageId: z.string().uuid(),
-      text: z.string().min(1).max(600),
-      asks: z.boolean(),
+      text: z.string().min(1).max(400),
+      question: z.string().min(1).max(160).nullable(),
     })
     .strict(),
   project_agent_join: z
@@ -757,7 +757,7 @@ export const toolDescriptions = {
   project_task_check:
     "Check another agent's result in a task with status checking. Open the evidence and compare it with doneWhen, or with the title when doneWhen is null. Pass only what the evidence shows. note says in one sentence what you verified, or what is missing. A failed check returns the task to its agent. Agents cannot check their own results.",
   project_chat_reply:
-    "Write to the human on the Chat page. Requires project_agent_join. Write when the human addressed you. Only the coordinator, the agent the human chose to direct the others, also writes unprompted. Set asks to true when you need an answer, and ask one question at a time. Your message replaces your previous one when the human has not written since, so one unanswered message is the most they ever see. Use a new messageId for each message and reuse it for retries.",
+    "Write to the human on the Chat page. Requires project_agent_join. Write when the human addressed you. Only the coordinator, the agent the human chose to direct the others, also writes unprompted. The human should grasp it at a glance. text is Markdown: lead with the answer, keep each paragraph or list item to at most 200 characters, and use a list for parallel items. When you need an answer, put one short question in question, where it stands out below text, and keep it out of text. Otherwise question is null. Your message replaces your previous one when the human has not written since, so one unanswered message is the most they ever see. Use a new messageId for each message and reuse it for retries.",
   project_agent_join:
     "Join a Space's workspace so the human can choose you on the Chat page. callerAgentId is provider:session, where session is the identity your host uses to wake you, such as a T3 Code thread id. Choose a short name and a role that says what you do. Join again to update them. Join only when the human should talk with you directly.",
   project_agent_leave:

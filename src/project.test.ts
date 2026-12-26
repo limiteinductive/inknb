@@ -290,7 +290,7 @@ const join = (name: string) => ({ kind: "agent-join", name, role: "" }) as const
 
 test("keeps at most one unanswered message from the coordinator", () => {
   const say = (messageId: string, text: string) =>
-    ({ kind: "chat-reply", messageId, text, asks: true }) as const;
+    ({ kind: "chat-reply", messageId, text, question: null }) as const;
   const joined = applyAgentAction(empty, join("Neon"), "gemini:1");
   let project = applyHumanAction(joined, { kind: "chat-send", id: soil, text: "Where are we?", to: null });
   project = applyAgentAction(project, say(bed, "Looking."), "gemini:1");
@@ -301,16 +301,18 @@ test("keeps at most one unanswered message from the coordinator", () => {
 });
 
 test("sends each message to one connected agent and keeps agents' messages apart", () => {
-  const reply = (messageId: string, asks: boolean) =>
-    ({ kind: "chat-reply", messageId, text: "Here", asks }) as const;
-  expect(() => applyAgentAction(empty, reply(bed, false), "gemini:1")).toThrow();
+  const reply = (messageId: string, question: string | null) =>
+    ({ kind: "chat-reply", messageId, text: "Here", question }) as const;
+  expect(() => applyAgentAction(empty, reply(bed, null), "gemini:1")).toThrow();
   let project = applyAgentAction(empty, join("Neon"), "gemini:1");
   project = applyAgentAction(project, join("Digger"), "codex:2");
   project = applyAgentAction(project, join("Neon 2"), "gemini:1");
   expect(project.agents.map(({ name }) => name)).toEqual(["Neon 2", "Digger"]);
-  project = applyAgentAction(project, reply(bed, true), "gemini:1");
-  project = applyAgentAction(project, reply(seeds, false), "codex:2");
+  project = applyAgentAction(project, reply(bed, "Is it deep enough?"), "gemini:1");
+  project = applyAgentAction(project, reply(seeds, null), "codex:2");
   expect(project.chat).toHaveLength(2);
+  const long = { ...reply(harvest, null), text: "word ".repeat(60) };
+  expect(() => applyAgentAction(project, long, "gemini:1")).toThrow("Split text");
   expect(awaitsAnswer(project)).toBe(true);
   project = applyAgentAction(project, { kind: "agent-leave" }, "codex:2");
   const send = { kind: "chat-send", id: soil, text: "Hello" } as const;
