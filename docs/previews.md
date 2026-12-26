@@ -4,6 +4,24 @@ Design: `long-term`. The human writes verbatim text. An external agent builds it
 
 The app displays HTML or PDF in Preview and Both document views. The same renderer supports a detached native window, fullscreen, text selection, and layout discussions. The app starts no compiler or model.
 
+## Documents shown as their output
+
+A document with no text of its own opens its published output in the main window, where its text would appear. This applies to HTML and PDF. It stays an ordinary document: it keeps its title, its place in the library, and its asides. A new publication replaces the displayed output without reopening the document and keeps the scroll position.
+
+The document returns to the editor when it gains text. A document that has held text since it was opened keeps its editor, so clearing a draft never swaps the surface under the writer.
+
+The sandbox, file, and network rules on this page apply unchanged. Asides select text or a region in the output and use the document's normal aside column.
+
+## Import a PDF
+
+Call `paper_import` with `spaceId`, the absolute path of a local PDF, and a `title`. The app copies the file into its own storage and creates an empty document whose published output is that PDF. The original can then move or disappear.
+
+Repeat the same call after an uncertain response. The app compares file contents and returns the existing document with `alreadyImported: true`. A file that is damaged, incomplete, or protected by a password creates nothing and returns the reason. The limit is 64 MiB.
+
+Import works in a workspace with a BOUNDARY document. `document_create` stays refused there.
+
+`requests_list` and `aside_read` return the selected quote in `previewAnchor.quote`, its pages in `previewAnchor.target.regions`, and the stored PDF in `preview.path`. A scanned PDF has no selectable text. The human drags a region instead, and `preview_capture_read` returns its image.
+
 ## Detached window
 
 The detach control moves the preview into one reusable, resizable native window. Detaching another document changes its target.

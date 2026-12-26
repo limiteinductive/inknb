@@ -121,6 +121,8 @@ The writer uses plain verbatim text. Formatting preserves those words. Agents pu
 
 Read `protocol_info.previewGuide` to publish local HTML or PDF output. The agent owns compilation and source maps. Preview comments address presentation and never grant prose edit permission. Read a visual aside image with `preview_capture_read` and its `threadId`.
 
+Use `paper_import` to add a local PDF to a workspace for the human to read and annotate. Asides on it carry the quote, the page, and the PDF's local path. See `docs/previews.md`.
+
 Pasted aside images appear in `message.images`. Call `image_read` with the `threadId` and image `id` as `imageId`. The result includes an MCP image and its metadata. `image_read` does not accept unsent draft attachments. Images pasted into the writer use normal local Markdown paths.
 
 ## Linked resources and document pages

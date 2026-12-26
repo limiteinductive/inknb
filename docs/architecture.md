@@ -280,6 +280,10 @@ Preview asides use a `long-term` design across Markdown, HTML, and PDF. Text sel
 
 Preview discussions retain their rendered artifact and location. Source mappings can attach them to verbatim. Layout-only discussions have no source anchor. All preview discussions use the margin and confer no prose edit permission.
 
+The choice of main surface uses a `long-term` design. A document with no text and a published preview shows that preview in the main window through `PreviewPage`. The rule reads the document's content, not its origin, so imported PDFs and agent-built HTML pages share one path. An imported paper has no category, section, or type of its own. The main window keeps its displayed artifact, selection, and location in `mainPreview`, separate from the detached window's preview state.
+
+PDF passages resolve to the occurrence nearest the selected region, so a repeated sentence keeps its own highlight. Resizing keeps the page position at the top of the viewport.
+
 Agent tools expose publication, source mappings, build status, renderer diagnostics, fullscreen, and scrolling. Durable events support external build hooks. See [published previews](previews.md).
 
 ## References
