@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { Button } from "react-aria-components";
 import type { HumanProjectAction, ProjectAside } from "./project";
+import { MessageComposer } from "./MessageComposer";
 import { workspace } from "./window-workspace";
 
 export function perform(action: HumanProjectAction): Promise<unknown> {
@@ -12,7 +12,6 @@ export function act(action: HumanProjectAction): Promise<unknown> {
 }
 
 export function Aside({ aside }: { aside: ProjectAside }) {
-  const [reply, setReply] = useState("");
   return (
     <aside className="project-aside" aria-label={aside.kind} data-resolved={aside.resolved || undefined}>
       <header>
@@ -35,21 +34,12 @@ export function Aside({ aside }: { aside: ProjectAside }) {
         </p>
       ))}
       {!aside.resolved && (
-      <input
-        className="project-field project-filled"
-        aria-label="Reply"
-        placeholder="Reply"
-        value={reply}
-        onChange={(event) => setReply(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-          const text = reply.trim();
-          if (!text) return;
-          void perform({ kind: "aside-reply", id: aside.id, text })
-            .then(() => setReply(""))
-            .catch((error) => workspace.fail(error));
-        }}
-      />
+        <MessageComposer
+          draftKey={`aside:${aside.id}`}
+          label="Reply"
+          action="Send"
+          onSend={(text) => perform({ kind: "aside-reply", id: aside.id, text })}
+        />
       )}
     </aside>
   );

@@ -1,0 +1,94 @@
+.message-composer {
+  --composer-inset: var(--space-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: var(--space-3);
+  padding: var(--composer-inset);
+  color: var(--ink);
+  font: var(--text-heading-size)/22px var(--interface-font);
+  background: var(--field-surface);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--control-small-height) / 2 + var(--composer-inset));
+  cursor: text;
+  transition: border-color var(--feedback);
+}
+.message-composer:focus-within {
+  border-color: color-mix(in srgb, var(--muted) 60%, var(--line));
+}
+.message-composer > .task-prose {
+  min-width: 0;
+  padding-block: calc((var(--control-small-height) - 22px) / 2);
+  padding-inline-start: var(--space-2);
+}
+.message-composer > .task-prose::after,
+.message-composer textarea {
+  max-height: min(242px, 40dvh);
+}
+.message-composer textarea {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  caret-color: var(--accent);
+}
+.message-composer textarea::placeholder {
+  color: var(--placeholder);
+}
+.message-composer-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+  cursor: default;
+}
+.message-composer[data-wrapped] {
+  row-gap: var(--space-2);
+}
+.message-composer[data-wrapped] > * {
+  grid-column: 1 / -1;
+}
+.message-composer[data-wrapped] > .task-prose {
+  padding-inline-end: var(--space-2);
+}
+.message-composer-controls > small {
+  flex: 1;
+  padding-inline-start: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-detail-size);
+}
+.message-composer-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--control-small-height);
+  height: var(--control-small-height);
+  color: var(--on-accent);
+  background: var(--accent);
+  border-radius: 50%;
+  transition:
+    color var(--feedback),
+    background-color var(--feedback),
+    transform var(--feedback);
+}
+.message-composer-send:hover {
+  filter: brightness(1.08);
+}
+.message-composer-send[data-pressed] {
+  transform: scale(0.92);
+}
+.message-composer-send[data-focus-visible] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.message-composer-send[data-disabled] {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  filter: none;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .message-composer,
+  .message-composer-send {
+    transition: none;
+  }
+}

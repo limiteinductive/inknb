@@ -93,9 +93,6 @@
   content: "";
   pointer-events: none;
 }
-.chat-composer .task-composer {
-  margin: 0;
-}
 .chat-waiting {
   position: sticky;
   top: var(--toolbar-height, 48px);

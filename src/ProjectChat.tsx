@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Button } from "react-aria-components";
 import { awaitsHuman } from "./project";
 import type { Project } from "./project";
-import { Composer } from "./ProjectTasks";
+import { MessageComposer } from "./MessageComposer";
 import { perform } from "./ProjectAside";
 import { CommentList, CommentableText } from "./ChatComments";
 import type { CommentDraft } from "./ChatComments";
@@ -173,7 +173,9 @@ export default function ProjectChat({ project, spaceId }: { project: Project; sp
               onRemove={({ id }) => saveDrafts(drafts.filter((draft) => draft.id !== id))}
             />
           )}
-          <Composer
+          <MessageComposer
+            autoFocus
+            draftKey={`chat:${spaceId}`}
             ready={drafts.length > 0}
             label="Write a message"
             action="Send"

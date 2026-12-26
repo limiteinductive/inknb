@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import {
   ArrowLeft,
-  ArrowUp,
   BookOpenCheck,
   Check,
   ChevronDown,
@@ -20,6 +18,7 @@ import { formatAge, formatMoment, isPastDay } from "./dates";
 import { awaitsHuman, dependents, isFinished, openBlockers, unreviewedSources } from "./project";
 import type { HumanProjectAction, Project, ProjectTask, TaskEvent } from "./project";
 import { invoke } from "@tauri-apps/api/core";
+import { MessageComposer } from "./MessageComposer";
 import { act, Aside, perform } from "./ProjectAside";
 import { ChoicePicker, DayPicker, ShortcutTooltip } from "./PropertyPicker";
 import { workspace } from "./window-workspace";
@@ -428,81 +427,6 @@ function Prose({
   );
 }
 
-export function Composer({
-  label,
-  action,
-  autoFocus,
-  detail,
-  recipient,
-  ready = false,
-  onSend,
-  onCancel,
-}: {
-  label: string;
-  action: string;
-  autoFocus?: boolean;
-  detail?: string;
-  recipient?: ReactNode;
-  ready?: boolean;
-  onSend: (text: string) => Promise<unknown>;
-  onCancel?: () => void;
-}) {
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const send = () => {
-    if ((!text.trim() && !ready) || sending) return;
-    setSending(true);
-    void onSend(text.trim())
-      .then(() => setText(""))
-      .catch((error) => workspace.fail(error))
-      .finally(() => setSending(false));
-  };
-  return (
-    <div className="task-composer" data-inline={!onCancel || undefined}>
-      <span className="task-prose" data-value={text || label}>
-        <textarea
-          aria-label={label}
-          placeholder={label}
-          rows={1}
-          autoFocus={autoFocus}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              send();
-            }
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              onCancel?.();
-              event.currentTarget.blur();
-            }
-          }}
-        />
-      </span>
-      <div>
-        {detail && <small>{detail}</small>}
-        {recipient}
-        {onCancel && (
-          <Button className="task-button" onPress={onCancel}>
-            Cancel
-          </Button>
-        )}
-        {onCancel ? (
-          <Button className="task-button task-primary" isDisabled={!text.trim() || sending} onPress={send}>
-            {action}
-          </Button>
-        ) : (
-          <Button className="task-send" aria-label={action} isDisabled={(!text.trim() && !ready) || sending} onPress={send}>
-            <ArrowUp size={16} aria-hidden="true" />
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-}
-
 const eventText: Record<TaskEvent["kind"], (event: TaskEvent) => string> = {
   started: ({ agentId }) => `${agentName(agentId)} started`,
   finished: ({ agentId }) => `${agentName(agentId)} finished and asked for your review`,
@@ -561,7 +485,9 @@ function Activity({ task, asides }: { task: ProjectTask } & Pick<Project, "aside
         .map((aside) => (
           <Aside key={aside.id} aside={aside} />
         ))}
-      <Composer
+      <MessageComposer
+        key={task.id}
+        draftKey={`task:${task.id}`}
         label="Write to your agents"
         action="Send"
         onSend={(text) =>
@@ -696,7 +622,8 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
               </p>
             )}
             {mode === "send-back" ? (
-              <Composer
+              <MessageComposer
+                draftKey={`send-back:${task.id}`}
                 autoFocus
                 label="What needs to change?"
                 action="Send back"

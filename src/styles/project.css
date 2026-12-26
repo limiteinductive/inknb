@@ -48,34 +48,6 @@
 .project-value {
   padding-block: var(--space-1);
 }
-.project-field {
-  box-sizing: border-box;
-  min-width: 0;
-  min-height: var(--control-small-height);
-  padding: var(--space-1) 0;
-  color: inherit;
-  font: inherit;
-  background: transparent;
-  border: 0;
-}
-.project-field:focus {
-  outline: 0;
-}
-.project-field::placeholder {
-  color: var(--placeholder);
-}
-.project-filled {
-  padding-inline: var(--space-2);
-  background: var(--control-fill);
-  border-radius: var(--radius-control);
-}
-.project-filled:hover {
-  background: var(--control-fill-hover);
-}
-.project-filled:is(input:focus, :focus-within) {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-}
 .project-level {
   display: flex;
   gap: var(--space-1);
@@ -100,9 +72,11 @@
   background: var(--control-fill);
   border-radius: var(--radius-card);
 }
-.project-aside .project-filled {
-  width: 100%;
-  background: var(--surface);
+.project-aside > p + p {
+  margin-block-start: var(--space-2);
+}
+.project-aside > .message-composer {
+  margin-block-start: var(--space-3);
 }
 .project-aside header {
   display: flex;

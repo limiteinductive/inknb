@@ -2,6 +2,7 @@
   color-scheme: light;
   --paper: #f9f8f2;
   --surface: #fdfcf8;
+  --field-surface: #fffefc;
   --paper-grain: url("./assets/paper-grain.svg");
   --paper-light: #ffffff14;
   --paper-shade: #76684c06;
@@ -141,6 +142,7 @@
   --paper-light: #ffffff06;
   --paper-shade: #0000000a;
   --surface: #272d3b;
+  --field-surface: #2e3544;
   --annotation-surface: #394355;
   --toolbar-glint: #ffffff1c;
   --toolbar-surface: #303746;

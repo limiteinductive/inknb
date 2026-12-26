@@ -120,3 +120,7 @@ Build checks verify component contracts. Screenshot inspection verifies composit
 
 
 Passage annotations use the shared note material, control radius, spacing, and elevation. The comment field grows from one line. The field has no border or focus perimeter. The caret shows text focus. An annotation reserves space above its source paragraph. Multiple annotations on one paragraph stack in that space. The reservation changes no document content. Clicking an annotation adds context to the active reply. Dragging is optional. Written annotations remain visible when focus changes. Passage context sits above the reply, with the comment above its source excerpt. Citation text remains selectable. Reply citations remain editable.
+
+## Message composer
+
+Chat, task notes, send-back reasons, and aside replies share one message composer. Clicking anywhere in its box focuses the text. The send button stays neutral until there is something to send. The box holds one row until the text wraps, then the controls move below the text. Text scrolls after eleven lines. Unsent text survives leaving the page, but not closing the app. The corner radius follows the round send button plus the inset around it.
