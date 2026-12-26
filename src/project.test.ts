@@ -315,6 +315,8 @@ test("sends each message to one connected agent and keeps agents' messages apart
   expect(() => applyAgentAction(project, long, "gemini:1")).toThrow("Split text");
   expect(awaitsAnswer(project)).toBe(true);
   project = applyAgentAction(project, { kind: "agent-leave" }, "codex:2");
+  const later = applyAgentAction(project, reply(harvest, null), "gemini:1");
+  expect(later.chat.map(({ agentId }) => agentId)).toEqual(["gemini:1"]);
   const send = { kind: "chat-send", id: soil, text: "Hello" } as const;
   expect(() => applyHumanAction(project, { ...send, to: "codex:2" })).toThrow();
   project = applyHumanAction(project, { ...send, to: "gemini:1" });

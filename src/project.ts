@@ -461,7 +461,9 @@ export function applyAgentAction(
       throw Error("Split text into paragraphs or list items of at most 200 characters.");
     const lastSent = project.chat.map(({ author }) => author).lastIndexOf("human");
     const answered = project.chat.filter(
-      (message, index) => index <= lastSent || message.agentId !== agentId,
+      (message, index) =>
+        index <= lastSent ||
+        (message.agentId !== agentId && project.agents.some(({ id }) => id === message.agentId)),
     );
     if (answered.some((message) => message.id === action.messageId)) return project;
     return {
