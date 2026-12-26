@@ -88,6 +88,12 @@ Dates show the short month and day, with the year when it differs from the curre
 
 Asides are at least 280 pixels wide, so they fit beside the text at the default window size. The library closes when the window becomes narrow and returns when it widens.
 
+## Properties and pickers
+
+Properties appear as an icon and a value, without a field box. An unset property shows a quiet prompt that names the action. `PropertyPicker` opens a searchable menu that accepts typed values, such as a new milestone or a day like "jan 5". Choosing a value applies it at once. The design check rejects native date, time, and color inputs, `datalist`, and `select`.
+
+Single letters act on the focused task row or the open task when no text field has focus: D due date, H hours, M milestone, T topics, B blockers, S status, C new task. Arrow keys or J and K move between tasks, Enter opens one, and Escape returns to the list. A property shows its letter on hover.
+
 ## Writing commands
 
 The writing view has no top bar. The sidebar header contains the library toggle, Commands, and notifications. A standalone library toggle remains when the sidebar is hidden. Shift+Command+P opens a searchable command palette. Command+P and Command+K open project search in the same palette. Project results show a document title and a passage excerpt. The sidebar has no search field. Arrow keys select a result. Enter runs it. Escape closes it. Unavailable actions retain their disabled state.

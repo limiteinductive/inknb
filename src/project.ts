@@ -6,9 +6,19 @@ const identity = z.string().uuid();
 export const taskStepsSchema = z
   .array(z.object({ title: text, done: z.boolean() }))
   .max(50);
+const brief = z.string().trim().min(1).max(20_000);
+const taskEventSchema = z.object({
+  id: identity,
+  kind: z.enum(["started", "finished", "closed", "sent-back", "redo", "done", "reopened"]),
+  agentId: z.string().nullable(),
+  text: text.nullable(),
+  createdAt: z.string(),
+});
 const taskFieldsSchema = z.object({
   id: identity,
   title: text,
+  brief: brief.nullable().default(null),
+  history: z.array(taskEventSchema).default([]),
   status: z.enum(["todo", "in-progress", "review", "done"]).default("todo"),
   doneBy: z.enum(["human", "agent"]).nullable().default(null),
   doneWhen: text.nullable().default(null),
@@ -40,7 +50,7 @@ export const projectTopicSchema = z.object({
 export const projectAsideSchema = z.object({
   id: identity,
   targetId: identity,
-  kind: z.enum(["problem", "question", "source"]),
+  kind: z.enum(["problem", "question", "source", "note"]),
   resolved: z.boolean().default(false),
   messages: z.array(
     z.object({
@@ -70,6 +80,7 @@ export const humanProjectActionSchema = z.discriminatedUnion("kind", [
     patch: z
       .object({
         title: text,
+        brief: brief.nullable(),
         doneWhen: text.nullable(),
         milestone: text.nullable(),
         blockedBy: z.array(identity),
@@ -84,6 +95,12 @@ export const humanProjectActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("task-reopen"), id: identity }),
   z.object({ kind: z.literal("task-send-back"), id: identity, text }),
   z.object({ kind: z.literal("task-remove"), id: identity }),
+  z.object({
+    kind: z.literal("note-add"),
+    id: identity,
+    targetId: identity,
+    text,
+  }),
   z.object({ kind: z.literal("aside-reply"), id: identity, text }),
   z.object({ kind: z.literal("aside-resolve"), id: identity }),
 ]);
@@ -110,7 +127,7 @@ export const agentProjectActionSchema = z.discriminatedUnion("kind", [
     kind: z.literal("aside-add"),
     asideId: identity,
     targetId: identity,
-    asideKind: projectAsideSchema.shape.kind,
+    asideKind: projectAsideSchema.shape.kind.exclude(["note"]),
     text,
   }),
   z.object({
@@ -122,6 +139,7 @@ export const agentProjectActionSchema = z.discriminatedUnion("kind", [
 ]);
 export type Project = z.infer<typeof projectSchema>;
 export type ProjectTask = z.infer<typeof projectTaskSchema>;
+export type TaskEvent = z.infer<typeof taskEventSchema>;
 export type ProjectAside = z.infer<typeof projectAsideSchema>;
 export type HumanProjectAction = z.infer<typeof humanProjectActionSchema>;
 export type AgentProjectAction = z.infer<typeof agentProjectActionSchema>;
@@ -134,6 +152,22 @@ function replace<Item extends { id: string }>(
   if (!items.some((item) => item.id === id))
     throw Error("This item is no longer in the workspace.");
   return items.map((item) => (item.id === id ? change(item) : item));
+}
+
+export function awaitsHuman(aside: ProjectAside): boolean {
+  return !aside.resolved && aside.messages.at(-1)?.author === "agent";
+}
+
+function record(
+  task: ProjectTask,
+  kind: TaskEvent["kind"],
+  agentId: string | null = null,
+  text: string | null = null,
+): TaskEvent[] {
+  return [
+    ...task.history,
+    { id: crypto.randomUUID(), kind, agentId, text, createdAt: new Date().toISOString() },
+  ];
 }
 
 export function isFinished(task: ProjectTask): boolean {
@@ -233,6 +267,7 @@ export function applyHumanAction(
         doneBy: "human",
         sentBack: null,
         redoAfter: null,
+        history: record(task, "done"),
       })),
     };
   if (action.kind === "task-reopen")
@@ -242,6 +277,7 @@ export function applyHumanAction(
         ...task,
         status: task.result ? "review" : "todo",
         doneBy: null,
+        history: record(task, "reopened"),
       })),
     };
   if (action.kind === "task-send-back") {
@@ -258,6 +294,7 @@ export function applyHumanAction(
         doneBy: null,
         agentId: null,
         sentBack: action.text,
+        history: record(task, "sent-back", null, action.text),
       })).map((task) =>
         affected.has(task.id)
           ? {
@@ -266,9 +303,34 @@ export function applyHumanAction(
               doneBy: null,
               agentId: null,
               redoAfter: action.id,
+              history: record(task, "redo"),
             }
           : task,
       ),
+    };
+  }
+  if (action.kind === "note-add") {
+    requireKnown([action.targetId], [...project.tasks, ...project.topics], "item");
+    return {
+      ...project,
+      asides: [
+        ...project.asides,
+        {
+          id: action.id,
+          targetId: action.targetId,
+          kind: "note",
+          resolved: false,
+          messages: [
+            {
+              id: action.id,
+              author: "human",
+              agentId: null,
+              text: action.text,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        },
+      ],
     };
   }
   if (action.kind === "task-remove")
@@ -332,6 +394,10 @@ export function applyAgentAction(
             ...task,
             status: "in-progress",
             agentId,
+            history:
+              task.status === "in-progress" && task.agentId === agentId
+                ? task.history
+                : record(task, "started", agentId),
             ...(task.topicsBy === "human"
               ? {}
               : { topicIds: action.topicIds, topicsBy: "agent" as const }),
@@ -355,6 +421,7 @@ export function applyAgentAction(
           result: action.result,
           sentBack: null,
           redoAfter: null,
+          history: record(task, reviewed ? "finished" : "closed", agentId),
         };
       }),
     };

@@ -106,3 +106,11 @@ export default function PanelPopover({
     </Popover>
   );
 }
+
+export function MenuPopover({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
+  return (
+    <Popover className="menu-popover property-popover" placement="bottom start" offset={4}>
+      <Dialog aria-label={label}>{({ close }) => children(close)}</Dialog>
+    </Popover>
+  );
+}

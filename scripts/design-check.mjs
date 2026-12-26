@@ -25,6 +25,15 @@ for (const file of files.filter((file) => file.endsWith(".tsx"))) {
       const attributes = node.attributes.filter(
         (attribute) => attribute.type === "JSXAttribute",
       );
+      const native = attributes.find(
+        (attribute) =>
+          attribute.name.name === "type" &&
+          ["date", "time", "datetime-local", "month", "week", "color"].includes(
+            attribute.value?.value,
+          ),
+      );
+      if (name === "datalist" || (name === "input" && native))
+        problems.push(`${filename}: use PropertyPicker instead of a browser control.`);
       if (["PanelPopover", "PanelModal", "PanelBody"].includes(name)) {
         const className = attributes.find(
           (attribute) => attribute.name.name === "className",

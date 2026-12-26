@@ -7,6 +7,7 @@ import {
   projectSchema,
   unreviewedSources,
 } from "./project";
+import { parseDay } from "./dates";
 import type { Project } from "./project";
 import { Spaces, spacesSchema } from "./spaces";
 
@@ -222,4 +223,25 @@ test("reads tasks saved with a done flag", () => {
     projectSchema.parse({ tasks: [{ id: bed, title: "Dig", done }] }).tasks[0];
   expect(saved(true)).toMatchObject({ status: "done", doneBy: "human" });
   expect(saved(false).status).toBe("todo");
+});
+
+test("reads the days people type", () => {
+  const now = new Date(2026, 11, 26, 9);
+  const days = {
+    today: "2026-12-26", tom: "2026-12-27", fri: "2027-01-01", sat: "2027-01-02",
+    "jan 5": "2027-01-05", "5 january": "2027-01-05", "dec 30": "2026-12-30",
+    "3d": "2026-12-29", "in 2 weeks": "2027-01-09", "2027-03-01": "2027-03-01",
+  };
+  expect(Object.keys(days).map((day) => parseDay(day, now))).toEqual(Object.values(days));
+  expect(["", "feb 30", "soon", "99"].map((day) => parseDay(day, now))).toEqual([null, null, null, null]);
+});
+
+test("records what happened and lets agents answer the human's note", () => {
+  const note = "00000000-0000-4000-8000-000000000009";
+  let project = work(garden(), bed, [soil]);
+  project = applyHumanAction(project, { kind: "task-send-back", id: bed, text: "Too shallow" });
+  expect(project.tasks[0].history.map(({ kind }) => kind)).toEqual(["started", "finished", "sent-back"]);
+  project = applyHumanAction(project, { kind: "note-add", id: note, targetId: bed, text: "Use the long spade" });
+  project = applyAgentAction(project, { kind: "aside-answer", asideId: note, messageId: crypto.randomUUID(), text: "Will do" }, "digger");
+  expect(project.asides[0].messages.map(({ author }) => author)).toEqual(["human", "agent"]);
 });
