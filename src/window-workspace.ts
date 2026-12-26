@@ -44,7 +44,7 @@ class WindowWorkspace implements DocumentHost {
     profile: string | null;
     commandSurface: CommandSurface | null;
     projectPage: ProjectPageName;
-    projectTaskId: string | null;
+    projectItemId: string | null;
   } = {
     decisions: [],
     version: 2,
@@ -67,7 +67,7 @@ class WindowWorkspace implements DocumentHost {
     profile: null,
     commandSurface: null,
     projectPage: "tasks",
-    projectTaskId: null,
+    projectItemId: null,
   };
   readonly sessions = new Map<string, WindowDocument>();
   private documentViews = new Map<string, DocumentViewState>();
@@ -314,7 +314,7 @@ class WindowWorkspace implements DocumentHost {
   };
 
   update(
-    patch: Partial<Library> & { ready?: boolean; error?: string | null; commandSurface?: CommandSurface | null; projectPage?: ProjectPageName; projectTaskId?: string | null },
+    patch: Partial<Library> & { ready?: boolean; error?: string | null; commandSurface?: CommandSurface | null; projectPage?: ProjectPageName; projectItemId?: string | null },
   ): void {
     this.state = { ...this.state, ...patch };
     for (const listener of this.listeners) listener();
@@ -671,9 +671,9 @@ class WindowWorkspace implements DocumentHost {
     await this.refresh();
     await this.activate(documentId);
   }
-  showProject(page: ProjectPageName, taskId: string | null = null): void {
+  showProject(page: ProjectPageName, itemId: string | null = null): void {
     this.beforeNavigation();
-    this.update({ activeId: null, projectPage: page, projectTaskId: taskId });
+    this.update({ activeId: null, projectPage: page, projectItemId: itemId });
     void this.refresh().catch((error) => this.fail(error));
   }
   async activate(identity: string): Promise<void> {

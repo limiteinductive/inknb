@@ -1,10 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "react-aria-components";
-import { awaitsHuman } from "./project";
+import { BookOpenCheck, ListChecks } from "lucide-react";
+import { awaitsHuman, needsReply } from "./project";
 import type { Project } from "./project";
 import { MessageComposer } from "./MessageComposer";
-import { perform } from "./ProjectAside";
+import { act, perform } from "./ProjectAside";
 import { CommentList, CommentableText } from "./ChatComments";
 import type { CommentDraft } from "./ChatComments";
 import { AgentPicker, ProviderMark, agentTitle } from "./ProjectAgents";
@@ -20,7 +21,8 @@ const firstItems = 6;
 const noDrafts: CommentDraft[] = [];
 const savedDrafts = new Map<string, CommentDraft[]>();
 
-function waitingItems({ tasks, topics, asides }: Project) {
+function waitingItems(project: Project) {
+  const { tasks, topics, asides } = project;
   const asking = new Set(asides.filter(awaitsHuman).map(({ targetId }) => targetId));
   return [
     ...tasks
@@ -28,18 +30,53 @@ function waitingItems({ tasks, topics, asides }: Project) {
       .map(({ id, title, status }) => ({
         id,
         title,
+        icon: ListChecks,
         reason: status === "review" ? "Result to review" : "Needs your reply",
         open: () => workspace.showProject("tasks", id),
       })),
     ...topics
-      .filter(({ id }) => asking.has(id))
+      .filter(({ id }) => needsReply(id, project))
       .map(({ id, title }) => ({
         id,
         title,
+        icon: BookOpenCheck,
         reason: "Needs your reply",
-        open: () => workspace.showProject("understanding"),
+        open: () => workspace.showProject("understanding", id),
       })),
   ];
+}
+
+function Todo({ todo, project }: { todo: Project["todos"][number]; project: Project }) {
+  const { id, text, link, done } = todo;
+  return (
+    <li className="chat-todo" data-done={done || undefined}>
+      <Button
+        className="task-toggle"
+        aria-label={`${done ? "Reopen" : "Mark done"}: ${text}`}
+        onPress={() => void act({ kind: "todo-done", id, done: !done })}
+      >
+        <svg
+          className="task-status"
+          data-status={done ? "done" : "todo"}
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <circle cx="8" cy="8" r="6.25" />
+          {done && <path d="M5 8.2 7.2 10.3 11 6" />}
+        </svg>
+      </Button>
+      {link ? (
+        <Button
+          className="chat-todo-link"
+          onPress={() => void openItem(link, project).catch((error) => workspace.fail(error))}
+        >
+          {text}
+        </Button>
+      ) : (
+        <span>{text}</span>
+      )}
+    </li>
+  );
 }
 
 const numberedName = /(\p{Lu}\p{L}*) (?=\d)/gu;
@@ -83,7 +120,7 @@ export default function ProjectChat({ project, spaceId }: { project: Project; sp
   const messages = allMessages ? project.chat : project.chat.slice(-recentMessages);
   const waiting = waitingItems(project);
   const [chosen, setChosen] = useState<string | null>(null);
-  const { agents, chat } = project;
+  const { agents, chat, todos } = project;
   const lastSent = chat.filter(({ author }) => author === "human").at(-1)?.to;
   const recipient =
     agents.find(({ id }) => id === chosen) ??
@@ -107,13 +144,17 @@ export default function ProjectChat({ project, spaceId }: { project: Project; sp
   return (
     <div className="chat" data-empty={chat.length === 0 || undefined}>
       <h1 id="project-heading">Chat</h1>
-      {waiting.length > 0 && (
+      {waiting.length + todos.length > 0 && (
         <section className="chat-waiting" aria-labelledby="chat-waiting">
           <h2 id="chat-waiting">Waiting on you</h2>
           <ul>
+            {todos.map((todo) => (
+              <Todo key={todo.id} todo={todo} project={project} />
+            ))}
             {(allItems ? waiting : waiting.slice(0, firstItems)).map((item) => (
               <li key={item.id}>
-                <Button onPress={item.open}>
+                <Button className="chat-waiting-item" onPress={item.open}>
+                  <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />
                   <span>{item.title}</span>
                   <small>{item.reason}</small>
                 </Button>

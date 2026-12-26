@@ -8,13 +8,10 @@
 }
 .project-content {
   box-sizing: border-box;
-  max-width: 720px;
+  max-width: 1040px;
   margin-inline: auto;
   container-type: inline-size;
   padding: calc(var(--toolbar-height, 52px) + var(--space-2)) var(--space-6) var(--space-8);
-}
-.project-content:is([data-page="tasks"], [data-page="chat"]) {
-  max-width: 1040px;
 }
 .project-content[data-page="chat"] {
   min-height: 100%;
@@ -32,38 +29,6 @@
 }
 .project-hint {
   margin: var(--space-3) 0;
-  color: var(--muted);
-}
-.project-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding-block: 6px;
-}
-.project-topic {
-  flex: 1;
-  min-width: 0;
-}
-.project-topic,
-.project-value {
-  padding-block: var(--space-1);
-}
-.project-level {
-  display: flex;
-  gap: var(--space-1);
-  padding-block: 10px;
-}
-.project-level i {
-  width: 20px;
-  height: 8px;
-  background: var(--switch);
-  border-radius: 2px;
-}
-.project-level i[data-reached] {
-  background: var(--accent);
-}
-.project-row .project-value {
-  width: 112px;
   color: var(--muted);
 }
 .project-aside {

@@ -125,6 +125,10 @@ Passage annotations use the shared note material, control radius, spacing, and e
 
 Chat, task notes, send-back reasons, and aside replies share one message composer. Clicking anywhere in its box focuses the text. The send button stays neutral until there is something to send. The box holds one row until the text wraps, then the controls move below the text. Text scrolls after eleven lines. Unsent text survives leaving the page, but not closing the app. The corner radius follows the round send button plus the inset around it.
 
+## Understanding
+
+The topic list and the selected topic sit side by side. In a narrow window they become two pages with a link back. The list shows a level as a bar, or Not checked, because an empty bar means Unaware. The topic names the level in words. A dot marks a topic where an agent replied to the human.
+
 ## Reading agent messages
 
 Chat text is 15 pixels on a 24 pixel line, about 75 characters wide, and never justified. Paragraphs use `text-wrap: pretty` and the question uses `balance`. A name and its number, such as Stage 1, stay on one line. These follow WCAG 2.2 success criterion 1.4.8 and Chrome's typography guidance. The question is the only semibold line besides list labels.

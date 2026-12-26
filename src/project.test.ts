@@ -4,6 +4,7 @@ import {
   applyAgentAction,
   applyHumanAction,
   awaitsAnswer,
+  needsReply,
   openBlockers,
   projectSchema,
   unreviewedSources,
@@ -29,6 +30,7 @@ test("keeps the human's task unchanged by every agent action", () => {
       topicId: crypto.randomUUID(),
       title: "Soil",
       level: 2,
+      reason: "You named the layers, but not why drainage matters.",
     },
     "tutor",
   );
@@ -342,4 +344,59 @@ test("lets agents link only to tasks and topics that exist", () => {
   expect(() => applyAgentAction(project, link(soil), "gemini:1")).toThrow("names no task");
   const wordy = { ...link(bed), text: "word \n".repeat(80) };
   expect(() => applyAgentAction(project, wordy, "gemini:1")).toThrow("400 characters");
+});
+
+test("explains each level and lets topic questions wait", () => {
+  const level = { kind: "topic-set", topicId: soil, title: "Soil", level: 2 } as const;
+  const reason = "You named the layers, but not why drainage matters.";
+  expect(() => applyAgentAction(garden(), level, "tutor")).toThrow("Give the reason");
+  let project = applyAgentAction(garden(), { ...level, reason }, "tutor");
+  project = applyAgentAction(project, { ...level, title: "Soil health" }, "tutor");
+  expect(project.topics[0]).toEqual({ id: soil, title: "Soil health", level: 2, reason });
+  expect(() => applyAgentAction(project, { ...level, level: 3 }, "tutor")).toThrow("Give the reason");
+  const asideId = crypto.randomUUID();
+  project = applyAgentAction(
+    project,
+    { kind: "aside-add", asideId, targetId: soil, asideKind: "question", text: "Why drain?" },
+    "tutor",
+  );
+  expect(needsReply(soil, project)).toBe(false);
+  project = applyHumanAction(project, { kind: "aside-reply", id: asideId, text: "Roots need air." });
+  project = applyAgentAction(
+    project,
+    { kind: "aside-answer", asideId, messageId: crypto.randomUUID(), text: "And in clay?" },
+    "tutor",
+  );
+  expect(needsReply(soil, project)).toBe(true);
+});
+
+test("lets agents close the human's notes on topics only", () => {
+  const [topicNote, taskNote] = [crypto.randomUUID(), crypto.randomUUID()];
+  let project = garden();
+  for (const [id, targetId] of [[topicNote, soil], [taskNote, bed]])
+    project = applyHumanAction(project, { kind: "note-add", id, targetId, text: "Soil holds water." });
+  project = applyAgentAction(project, { kind: "aside-close", asideId: topicNote }, "tutor");
+  expect(project.asides[0].resolved).toBe(true);
+  expect(() =>
+    applyAgentAction(project, { kind: "aside-close", asideId: taskNote }, "tutor"),
+  ).toThrow("Only the agent");
+});
+
+test("keeps a short to-do list that only the human checks off", () => {
+  const todo = (todoId: string, text = "Name the benchmark", link?: string) =>
+    ({ kind: "todo-set", todoId, text, link }) as const;
+  const first = crypto.randomUUID();
+  expect(() => applyAgentAction(garden(), todo(first), "gemini:1")).toThrow("Join the workspace");
+  let project = applyAgentAction(garden(), { kind: "agent-join", name: "Neon", role: "" }, "gemini:1");
+  expect(() => applyAgentAction(project, todo(first, "Read", `inknb://task/${first}`), "gemini:1")).toThrow("names no task");
+  project = applyAgentAction(project, todo(first, "Prepare the bed", `inknb://task/${bed}`), "gemini:1");
+  for (let index = 0; index < 4; index += 1)
+    project = applyAgentAction(project, todo(crypto.randomUUID()), "gemini:1");
+  expect(() => applyAgentAction(project, todo(crypto.randomUUID()), "gemini:1")).toThrow("already has 5");
+  project = applyHumanAction(project, { kind: "todo-done", id: first, done: true });
+  project = applyAgentAction(project, todo(first, "Prepare one bed"), "gemini:1");
+  expect(project.todos[0]).toMatchObject({ text: "Prepare one bed", done: true });
+  project = applyAgentAction(project, { kind: "todo-remove", todoId: first }, "gemini:1");
+  expect(project.todos).toHaveLength(4);
+  expect(agentProjectActionSchema.safeParse({ kind: "todo-done", id: first, done: true }).success).toBe(false);
 });

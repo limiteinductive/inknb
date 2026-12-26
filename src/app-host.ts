@@ -941,6 +941,8 @@ class AppHost {
             project_task_check: "task-check",
             project_chat_reply: "chat-reply",
             project_aside_close: "aside-close",
+            project_todo_set: "todo-set",
+            project_todo_remove: "todo-remove",
             project_agent_join: "agent-join",
             project_agent_leave: "agent-leave",
           }[method],
