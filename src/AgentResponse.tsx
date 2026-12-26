@@ -20,7 +20,7 @@ import { agentAttribution, responseWords } from "./domain";
 import type { Message } from "./domain";
 import { renderMarkdown } from "./markdown";
 import { parseAsideLink } from "./aside-reference";
-import { useAsideSession, useAsideSelector } from "./use-session";
+import { useAsideSession, useAsideSelector, useOptionalAsideSession } from "./use-session";
 import "./agent-response.css";
 import type { PassageReference } from "./passage-reference";
 
@@ -39,7 +39,7 @@ export function ResponseBody({
   field?: "content" | "details";
   messageId?: string;
 }) {
-  const session = useAsideSession();
+  const session = useOptionalAsideSession();
   const identity = useId();
   const imageAssets = Object.keys(assets).length ? assets : undefined;
   const citations = references?.length ? references : undefined;
@@ -93,7 +93,7 @@ export function ResponseBody({
         if (!window.getSelection()?.isCollapsed) { event.preventDefault(); return; }
         const citation = event.target.closest<HTMLElement>("[data-passage-citation]");
         const reference = citations?.find(reference => reference.id === citation?.dataset.passageCitation);
-        if (reference) { event.preventDefault(); void session.control("passage_reveal", reference.source).catch(error => session.fail(error)); return; }
+        if (reference && session) { event.preventDefault(); void session.control("passage_reveal", reference.source).catch(error => session.fail(error)); return; }
         const link = event.target.closest<HTMLAnchorElement>(
           "a[data-inknb-reference]",
         );

@@ -44,10 +44,14 @@ export type AsideSession = Pick<
 >;
 export const AsideContext = createContext<AsideSession | null>(null);
 
-export function useAsideSession(): AsideSession {
+export function useOptionalAsideSession(): AsideSession | null {
   const aside = useContext(AsideContext);
   const document = useContext(SessionContext);
-  const session = aside ?? document;
+  return aside ?? document;
+}
+
+export function useAsideSession(): AsideSession {
+  const session = useOptionalAsideSession();
   if (!session) throw new Error("The aside session is unavailable.");
   return session;
 }
