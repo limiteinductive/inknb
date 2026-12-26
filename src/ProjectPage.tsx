@@ -1,7 +1,7 @@
 import { useSyncExternalStore, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Button, Checkbox } from "react-aria-components";
-import { Check } from "lucide-react";
+import { Check, ListChecks } from "lucide-react";
 import IconButton from "./IconButton";
 import type { HumanProjectAction, ProjectAside, ProjectTask } from "./project";
 import { workspace } from "./window-workspace";
@@ -246,7 +246,10 @@ export function ProjectLink({ onNavigate }: { onNavigate?: () => void }) {
         onNavigate?.();
       }}
     >
-      Workspace
+      <span className="document-symbol" aria-hidden="true">
+        <ListChecks size={15} strokeWidth={1.5} />
+      </span>
+      <span>Workspace</span>
     </Button>
   );
 }
