@@ -12,8 +12,14 @@
   display: grid;
   font-size: var(--text-detail-size);
 }
-.agent-default {
-  align-self: center;
+.agent-name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.agent-name > span {
+  flex-shrink: 0;
   color: var(--muted);
   font-size: var(--text-detail-size);
 }

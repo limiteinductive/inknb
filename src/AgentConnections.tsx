@@ -23,7 +23,12 @@ export default function AgentConnections({ open, onOpenChange }: { open: boolean
           )}
           {state.metadata.agents.map((agent) => (
             <div className="connected-agent" key={agent.id}>
-              <strong>{agentAttribution(agent)}</strong>
+              <div className="agent-name">
+                <strong>{agentAttribution(agent)}</strong>
+                {state.metadata.defaultAgentId === agent.id && (
+                  <span>Default recipient</span>
+                )}
+              </div>
               <details>
                 <summary>Session details</summary>
                 <code>{agent.sessionId}</code>
@@ -43,9 +48,7 @@ export default function AgentConnections({ open, onOpenChange }: { open: boolean
                     Open session
                   </Button>
                 )}
-                {state.metadata.defaultAgentId === agent.id ? (
-                  <span className="agent-default">Default recipient</span>
-                ) : <Button
+                {state.metadata.defaultAgentId !== agent.id && <Button
                   className="text-button"
                   onPress={() =>
                     void session

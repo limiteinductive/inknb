@@ -175,6 +175,7 @@ function App() {
     },
   );
   const restoreWritingFocus = useRef(false);
+  const reopenLibrary = useRef(false);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const library = useSyncExternalStore(
     workspace.subscribe,
@@ -215,17 +216,23 @@ function App() {
     workspace.active?.restoreFocus();
   }, [library.sidebarOpen]);
   useEffect(() => {
-    void workspace.initialize().catch((error) => workspace.fail(error));
+    void workspace
+      .initialize()
+      .then(() => {
+        if (window.innerWidth > compactLibraryWidth) return;
+        reopenLibrary.current = workspace.getSnapshot().sidebarOpen;
+        workspace.update({ sidebarOpen: false });
+      })
+      .catch((error) => workspace.fail(error));
   }, []);
   useEffect(() => {
     let compact = window.innerWidth <= compactLibraryWidth;
-    let reopen = false;
     const resize = () => {
       const next = window.innerWidth <= compactLibraryWidth;
       if (next !== compact) {
         const { sidebarOpen } = workspace.getSnapshot();
-        if (next) reopen = sidebarOpen;
-        if (next ? sidebarOpen : reopen)
+        if (next) reopenLibrary.current = sidebarOpen;
+        if (next ? sidebarOpen : reopenLibrary.current)
           workspace.update({ sidebarOpen: !next });
         compact = next;
       }
