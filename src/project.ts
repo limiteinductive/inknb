@@ -2,6 +2,9 @@ import { z } from "zod";
 
 const text = z.string().trim().min(1).max(4000);
 const identity = z.string().uuid();
+const short = z.string().trim().min(1).max(600);
+const result = z.string().trim().min(1).max(320);
+const evidence = z.string().trim().max(2000).regex(/^(https?:\/\/|\/)/);
 
 export const taskStepsSchema = z
   .array(z.object({ title: text, done: z.boolean() }))
@@ -9,7 +12,7 @@ export const taskStepsSchema = z
 const brief = z.string().trim().min(1).max(20_000);
 const taskEventSchema = z.object({
   id: identity,
-  kind: z.enum(["started", "finished", "closed", "sent-back", "redo", "done", "reopened"]),
+  kind: z.enum(["started", "finished", "closed", "sent-back", "redo", "done", "reopened", "returned"]),
   agentId: z.string().nullable(),
   text: text.nullable(),
   createdAt: z.string(),
@@ -19,7 +22,7 @@ const taskFieldsSchema = z.object({
   title: text,
   brief: brief.nullable().default(null),
   history: z.array(taskEventSchema).default([]),
-  status: z.enum(["todo", "in-progress", "review", "done"]).default("todo"),
+  status: z.enum(["todo", "in-progress", "checking", "review", "done"]).default("todo"),
   doneBy: z.enum(["human", "agent"]).nullable().default(null),
   doneWhen: text.nullable().default(null),
   milestone: text.nullable().default(null),
@@ -29,6 +32,11 @@ const taskFieldsSchema = z.object({
   agentId: z.string().nullable().default(null),
   steps: taskStepsSchema.default([]),
   result: text.nullable().default(null),
+  evidence: evidence.nullable().default(null),
+  check: z
+    .object({ agentId: z.string(), passed: z.boolean(), note: result })
+    .nullable()
+    .default(null),
   sentBack: text.nullable().default(null),
   redoAfter: identity.nullable().default(null),
   hours: z.number().finite().positive().nullable().default(null),
@@ -62,7 +70,16 @@ export const projectAsideSchema = z.object({
     }),
   ),
 });
+export const chatMessageSchema = z.object({
+  id: identity,
+  author: z.enum(["human", "agent"]),
+  agentId: z.string().nullable().default(null),
+  text,
+  asks: z.boolean().default(false),
+  createdAt: z.string(),
+});
 export const projectSchema = z.object({
+  chat: z.array(chatMessageSchema).default([]),
   tasks: z.array(projectTaskSchema).default([]),
   topics: z.array(projectTopicSchema).default([]),
   asides: z.array(projectAsideSchema).default([]),
@@ -91,6 +108,7 @@ export const humanProjectActionSchema = z.discriminatedUnion("kind", [
       .partial()
       .strict(),
   }),
+  z.object({ kind: z.literal("chat-send"), id: identity, text }),
   z.object({ kind: z.literal("task-done"), id: identity }),
   z.object({ kind: z.literal("task-reopen"), id: identity }),
   z.object({ kind: z.literal("task-send-back"), id: identity, text }),
@@ -116,7 +134,20 @@ export const agentProjectActionSchema = z.discriminatedUnion("kind", [
     taskId: identity,
     steps: taskStepsSchema,
   }),
-  z.object({ kind: z.literal("task-finish"), taskId: identity, result: text }),
+  z.object({ kind: z.literal("task-finish"), taskId: identity, result, evidence }),
+  z.object({
+    kind: z.literal("task-check"),
+    taskId: identity,
+    passed: z.boolean(),
+    note: result,
+  }),
+  z.object({
+    kind: z.literal("chat-reply"),
+    messageId: identity,
+    text: short,
+    asks: z.boolean(),
+  }),
+  z.object({ kind: z.literal("aside-close"), asideId: identity }),
   z.object({
     kind: z.literal("topic-set"),
     topicId: identity,
@@ -128,13 +159,13 @@ export const agentProjectActionSchema = z.discriminatedUnion("kind", [
     asideId: identity,
     targetId: identity,
     asideKind: projectAsideSchema.shape.kind.exclude(["note"]),
-    text,
+    text: short,
   }),
   z.object({
     kind: z.literal("aside-answer"),
     asideId: identity,
     messageId: identity,
-    text,
+    text: short,
   }),
 ]);
 export type Project = z.infer<typeof projectSchema>;
@@ -156,6 +187,11 @@ function replace<Item extends { id: string }>(
 
 export function awaitsHuman(aside: ProjectAside): boolean {
   return !aside.resolved && aside.messages.at(-1)?.author === "agent";
+}
+
+export function awaitsAnswer(project: Project): boolean {
+  const last = project.chat.at(-1);
+  return last?.author === "agent" && last.asks;
 }
 
 function record(
@@ -223,6 +259,21 @@ export function applyHumanAction(
   project: Project,
   action: HumanProjectAction,
 ): Project {
+  if (action.kind === "chat-send")
+    return {
+      ...project,
+      chat: [
+        ...project.chat,
+        {
+          id: action.id,
+          author: "human",
+          agentId: null,
+          text: action.text,
+          asks: false,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    };
   if (action.kind === "task-add")
     return {
       ...project,
@@ -372,6 +423,66 @@ export function applyAgentAction(
   action: AgentProjectAction,
   agentId: string | null,
 ): Project {
+  if (action.kind === "chat-reply") {
+    if (!agentId) throw Error("Connect with agent_connect before writing here.");
+    if (project.chat.some((message) => message.id === action.messageId && message.author === "human"))
+      throw Error("messageId already names the human's message.");
+    const answered =
+      project.chat.at(-1)?.author === "agent" ? project.chat.slice(0, -1) : project.chat;
+    if (answered.some((message) => message.id === action.messageId)) return project;
+    return {
+      ...project,
+      chat: [
+        ...answered,
+        {
+          id: action.messageId,
+          author: "agent",
+          agentId,
+          text: action.text,
+          asks: action.asks,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    };
+  }
+  if (action.kind === "task-check") {
+    if (!agentId) throw Error("Connect with agent_connect before checking a task.");
+    return {
+      ...project,
+      tasks: replace(project.tasks, action.taskId, (task) => {
+        if (task.status !== "checking") throw Error("This task has no result to check.");
+        if (task.agentId === agentId)
+          throw Error("Another agent must check this result.");
+        const check = { agentId, passed: action.passed, note: action.note };
+        if (!action.passed)
+          return {
+            ...task,
+            status: "in-progress",
+            check,
+            history: record(task, "returned", agentId, action.note),
+          };
+        const reviewed = Boolean(task.topicIds?.length);
+        return {
+          ...task,
+          status: reviewed ? "review" : "done",
+          doneBy: reviewed ? null : "agent",
+          check,
+          sentBack: null,
+          redoAfter: null,
+          history: record(task, reviewed ? "finished" : "closed", task.agentId),
+        };
+      }),
+    };
+  }
+  if (action.kind === "aside-close")
+    return {
+      ...project,
+      asides: replace(project.asides, action.asideId, (aside) => {
+        if (!agentId || aside.messages[0].agentId !== agentId)
+          throw Error("Only the agent that opened this aside can close it.");
+        return { ...aside, resolved: true };
+      }),
+    };
   if (
     action.kind === "task-start" ||
     action.kind === "task-steps" ||
@@ -385,6 +496,7 @@ export function applyAgentAction(
       tasks: replace(project.tasks, action.taskId, (task) => {
         if (action.kind === "task-start") {
           if (isFinished(task)) throw Error("This task is already finished.");
+          if (task.status === "checking") throw Error("This result is waiting for a check.");
           if (task.status === "in-progress" && task.agentId !== agentId && !action.takeOver)
             throw Error("Another agent is working on this task.");
           const blockers = openBlockers(task, project.tasks);
@@ -405,7 +517,7 @@ export function applyAgentAction(
         }
         if (
           action.kind === "task-finish" &&
-          isFinished(task) &&
+          (isFinished(task) || task.status === "checking") &&
           task.agentId === agentId &&
           task.result === action.result
         )
@@ -413,15 +525,12 @@ export function applyAgentAction(
         if (task.status !== "in-progress" || task.agentId !== agentId)
           throw Error("Start this task before working on it.");
         if (action.kind === "task-steps") return { ...task, steps: action.steps };
-        const reviewed = Boolean(task.topicIds?.length);
         return {
           ...task,
-          status: reviewed ? "review" : "done",
-          doneBy: reviewed ? null : "agent",
+          status: "checking",
           result: action.result,
-          sentBack: null,
-          redoAfter: null,
-          history: record(task, reviewed ? "finished" : "closed", agentId),
+          evidence: action.evidence,
+          check: null,
         };
       }),
     };
@@ -455,6 +564,13 @@ export function applyAgentAction(
       )
     )
       throw Error("targetId must name a task or topic in this workspace.");
+    if (
+      project.asides.some(
+        (aside) =>
+          aside.targetId === action.targetId && aside.kind !== "note" && !aside.resolved,
+      )
+    )
+      throw Error("This item already has an open aside. Continue there or close it first.");
     return {
       ...project,
       asides: [

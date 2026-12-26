@@ -142,14 +142,19 @@ function garden(): Project {
 }
 
 function work(project: Project, taskId: string, topicIds: string[], agent = "digger"): Project {
-  return applyAgentAction(
+  const finished = applyAgentAction(
     applyAgentAction(
       project,
       { kind: "task-start", taskId, topicIds, takeOver: false },
       agent,
     ),
-    { kind: "task-finish", taskId, result: "Finished" },
+    { kind: "task-finish", taskId, result: "Finished", evidence: "/garden/notes.md" },
     agent,
+  );
+  return applyAgentAction(
+    finished,
+    { kind: "task-check", taskId, passed: true, note: "The notes show it." },
+    "checker",
   );
 }
 
@@ -204,7 +209,7 @@ test("gives a started task to one agent at a time", () => {
   const taken = applyAgentAction(started, { ...start, takeOver: true }, "planter");
   expect(taken.tasks[0].agentId).toBe("planter");
   expect(() =>
-    applyAgentAction(taken, { kind: "task-finish", taskId: bed, result: "Dug" }, "digger"),
+    applyAgentAction(taken, { kind: "task-finish", taskId: bed, result: "Dug", evidence: "/garden/bed.png" }, "digger"),
   ).toThrow();
 });
 
@@ -244,4 +249,49 @@ test("records what happened and lets agents answer the human's note", () => {
   project = applyHumanAction(project, { kind: "note-add", id: note, targetId: bed, text: "Use the long spade" });
   project = applyAgentAction(project, { kind: "aside-answer", asideId: note, messageId: crypto.randomUUID(), text: "Will do" }, "digger");
   expect(project.asides[0].messages.map(({ author }) => author)).toEqual(["human", "agent"]);
+});
+
+test("holds a result back until another agent has checked it", () => {
+  let project = applyAgentAction(
+    garden(),
+    { kind: "task-start", taskId: bed, topicIds: [soil], takeOver: false },
+    "digger",
+  );
+  const finish = { kind: "task-finish", taskId: bed, result: "Dug", evidence: "/garden/bed.png" } as const;
+  const check = { kind: "task-check", taskId: bed, passed: false, note: "The photo shows no bed." } as const;
+  project = applyAgentAction(project, finish, "digger");
+  expect(project.tasks[0].status).toBe("checking");
+  expect(openBlockers(project.tasks[1], project.tasks)).toHaveLength(1);
+  expect(() => applyAgentAction(project, check, "digger")).toThrow();
+  project = applyAgentAction(project, check, "checker");
+  expect(project.tasks[0]).toMatchObject({ status: "in-progress", agentId: "digger", check: { passed: false } });
+  project = applyAgentAction(project, { ...finish, result: "Dug again" }, "digger");
+  project = applyAgentAction(project, { ...check, passed: true }, "checker");
+  expect(project.tasks[0]).toMatchObject({ status: "review", result: "Dug again" });
+});
+
+test("limits what agents can put in front of the human", () => {
+  const finish = { kind: "task-finish", taskId: bed, result: "Dug", evidence: "/garden/bed.png" };
+  const accepts = (action: unknown) => agentProjectActionSchema.safeParse(action).success;
+  expect(accepts(finish)).toBe(true);
+  expect(accepts({ ...finish, result: "x".repeat(321) })).toBe(false);
+  expect(accepts({ ...finish, evidence: "It works" })).toBe(false);
+  const ask = (asideId: string) =>
+    ({ kind: "aside-add", asideId, targetId: bed, asideKind: "question", text: "How deep?" }) as const;
+  let project = applyAgentAction(garden(), ask(soil), "digger");
+  expect(() => applyAgentAction(project, ask(seeds), "planter")).toThrow();
+  expect(() => applyAgentAction(project, { kind: "aside-close", asideId: soil }, "planter")).toThrow();
+  project = applyAgentAction(project, { kind: "aside-close", asideId: soil }, "digger");
+  expect(applyAgentAction(project, ask(seeds), "planter").asides).toHaveLength(2);
+});
+
+test("keeps at most one unanswered message from the chief of staff", () => {
+  const say = (messageId: string, text: string) =>
+    ({ kind: "chat-reply", messageId, text, asks: true }) as const;
+  let project = applyHumanAction(empty, { kind: "chat-send", id: soil, text: "Where are we?" });
+  project = applyAgentAction(project, say(bed, "Looking."), "chief");
+  project = applyAgentAction(project, say(seeds, "The bed is ready."), "chief");
+  expect(project.chat.map(({ text }) => text)).toEqual(["Where are we?", "The bed is ready."]);
+  project = applyHumanAction(project, { kind: "chat-send", id: harvest, text: "Good" });
+  expect(applyAgentAction(project, say(bed, "Sowing next."), "chief").chat).toHaveLength(4);
 });

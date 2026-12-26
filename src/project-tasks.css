@@ -36,7 +36,8 @@
 .task-group h2 {
   margin: 0;
 }
-.task-group h2 > button {
+.task-group h2 > button,
+.task-disclosure > button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -46,7 +47,8 @@
   font: var(--weight-heading) var(--text-body-size)/var(--text-body-height) var(--interface-font);
   border-radius: var(--radius-control);
 }
-.task-group h2 svg {
+.task-group h2 svg,
+.task-disclosure svg {
   color: var(--muted);
 }
 .task-group h2 small,
@@ -154,7 +156,7 @@
   stroke: var(--warning);
   stroke-width: 4.5;
 }
-.task-status[data-status="in-progress"] {
+.task-status:is([data-status="in-progress"], [data-status="checking"]) {
   stroke: var(--warning);
 }
 .task-status[data-status="review"] {
@@ -310,6 +312,14 @@
   margin-inline: calc(-1 * var(--space-4));
   background: var(--control-fill);
   border-radius: var(--radius-card);
+}
+.task-evidence {
+  margin-block-start: var(--space-2);
+}
+.task-result > .task-check {
+  margin-block-start: var(--space-2);
+  color: var(--muted);
+  font: var(--text-body-size)/var(--text-body-height) var(--interface-font);
 }
 .task-actions {
   display: flex;

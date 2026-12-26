@@ -30,7 +30,7 @@ export const compactLibraryWidth = 980;
 
 type CommandSurface = "commands" | "project-search" | "agents" | "decisions" | "resources" | "history";
 
-export type ProjectPageName = "tasks" | "understanding";
+export type ProjectPageName = "chief" | "tasks" | "understanding";
 
 class WindowWorkspace implements DocumentHost {
   private state: Library & {

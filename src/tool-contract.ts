@@ -580,8 +580,28 @@ export const toolSchemas = {
     .object({
       spaceId: z.string().uuid(),
       taskId: z.string().uuid(),
-      result: z.string().min(1).max(4000),
+      result: z.string().min(1).max(320),
+      evidence: z.string().max(2000).regex(/^(https?:\/\/|\/)/),
     })
+    .strict(),
+  project_task_check: z
+    .object({
+      spaceId: z.string().uuid(),
+      taskId: z.string().uuid(),
+      passed: z.boolean(),
+      note: z.string().min(1).max(320),
+    })
+    .strict(),
+  project_chat_reply: z
+    .object({
+      spaceId: z.string().uuid(),
+      messageId: z.string().uuid(),
+      text: z.string().min(1).max(600),
+      asks: z.boolean(),
+    })
+    .strict(),
+  project_aside_close: z
+    .object({ spaceId: z.string().uuid(), asideId: z.string().uuid() })
     .strict(),
   project_topic_set: z
     .object({
@@ -597,7 +617,7 @@ export const toolSchemas = {
       asideId: z.string().uuid(),
       targetId: z.string().uuid(),
       kind: z.enum(["problem", "question", "source"]),
-      text: z.string().min(1).max(4000),
+      text: z.string().min(1).max(600),
     })
     .strict(),
   project_aside_reply: z
@@ -605,7 +625,7 @@ export const toolSchemas = {
       spaceId: z.string().uuid(),
       asideId: z.string().uuid(),
       messageId: z.string().uuid(),
-      text: z.string().min(1).max(4000),
+      text: z.string().min(1).max(600),
     })
     .strict(),
   space_open: z
@@ -719,19 +739,25 @@ export const toolDescriptions = {
   space_update:
     "Replace a Space title, membership, and home document. Preserves document text, asides, History, and saved window drafts.",
   project_read:
-    "Read a Space's workspace: the human's boundary, tasks, topics, asides, and the shared pomodoro. boundary is the human's BOUNDARY document, which says what they want to review and what agents handle alone. It is null until they write one. Only the human writes tasks. brief gives a task's context and doneWhen says what settles a task. ready means no unfinished task blocks it. A task in review still unblocks the tasks after it, so keep working while results wait for the human. sentBack holds the human's reason for returning a result. redoAfter names a returned task this one was built on. hours is the time the human plans to give a task, not time spent. due is their deadline. An aside of kind note is a message from the human to the agents, so answer it with project_aside_reply. history lists what happened to a task. Read this before planning work, and again after a project.changed event.",
+    "Read a Space's workspace: the human's boundary, tasks, topics, asides, and the shared pomodoro. boundary is the human's BOUNDARY document, which says what they want to review and what agents handle alone. It is null until they write one. Only the human writes tasks. brief gives a task's context and doneWhen says what settles a task. ready means no unfinished task blocks it. A task in review still unblocks the tasks after it, so keep working while results wait for the human. sentBack holds the human's reason for returning a result. redoAfter names a returned task this one was built on. hours is the time the human plans to give a task, not time spent. due is their deadline. An aside of kind note is a message from the human to the agents, so answer it with project_aside_reply. history lists what happened to a task. chat is the human's one conversation with their chief of staff. A task in checking waits for another agent's project_task_check. check holds the latest verdict, and an unpassed one says what to fix. Read this before planning work, and again after a project.changed event.",
   project_task_start:
     "Take a ready task before working on it. topicIds decides who reviews the result, so follow the human's boundary: name the topics the result could change, or pass an empty list when it touches none. A choice the human made on the task takes precedence over yours. Fails when another agent holds the task. Set takeOver only when that agent has stopped. Requires a connected agent.",
   project_task_steps:
     "Replace the steps under a task you started. Break the task down as you see fit and mark steps done as you go. The human sees how many are done.",
   project_task_finish:
-    "Finish a task you started once its doneWhen is met. Check the work yourself first. result states the outcome in plain words and says where the evidence is. A task linked to topics goes to the human for review. A task linked to none closes at once. If delegated work turns out to change something in the human's topics, also leave an aside on that topic saying what changed and why.",
+    "Finish a task you started once its doneWhen is met. Check the work yourself first. result answers doneWhen in at most two plain sentences. evidence is the web address or absolute file path that shows it. A new result replaces the previous one. Another agent then checks it. After that, a task linked to topics goes to the human for review and a task linked to none closes. If delegated work turns out to change something in the human's topics, also leave an aside on that topic saying what changed and why.",
+  project_task_check:
+    "Check another agent's result in a task with status checking. Open the evidence and compare it with doneWhen, or with the title when doneWhen is null. Pass only what the evidence shows. note says in one sentence what you verified, or what is missing. A failed check returns the task to its agent. Agents cannot check their own results.",
+  project_chat_reply:
+    "Write to the human as their chief of staff. Only the agent the human made chief of staff uses this. Set asks to true when you need an answer, and ask one question at a time. Your message replaces your previous one when the human has not written since, so one unanswered message is the most they ever see. Use a new messageId for each message and reuse it for retries.",
+  project_aside_close:
+    "Close an aside you opened once it is settled or no longer matters.",
   project_topic_set:
     "Create a topic or set the human's level of understanding for it. Set a level only after checking it with the human. null means not checked, 0 unaware, 1 heard of it, 2 can follow, 3 with help, 4 independently, 5 handles edge cases and breaks. Reuse topicId to update a topic.",
   project_aside_add:
-    "Leave an aside beside a task or topic without changing it. Use problem to point out an issue, question to make the human think, or source to point to evidence. Never supply replacement wording for the human's tasks or text to accept. targetId names a task or topic from project_read. Reuse asideId for retries.",
+    "Leave an aside beside a task or topic without changing it. Use problem to point out an issue, question to make the human think, or source to point to evidence. Never supply replacement wording for the human's tasks or text to accept. targetId names a task or topic from project_read. Each item holds one open aside from agents at a time. Reuse asideId for retries.",
   project_aside_reply:
-    "Reply in a workspace aside after reading the human's message with project_read. Reuse messageId for retries. Only the human resolves asides.",
+    "Reply in a workspace aside after reading the human's message with project_read. Reuse messageId for retries. The agent that opened an aside can close it with project_aside_close.",
   space_open:
     "Open or focus the saved window for a Space. Set newWindow to true for another independent window.",
   resources_read:

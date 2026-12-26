@@ -312,6 +312,13 @@ class AppHost {
       : null;
   }
 
+  private requireOpenLibrary(spaceId: string): void {
+    if (this.boundary(spaceId))
+      throw Error(
+        "Only the human adds documents to this workspace. Keep working files outside it and link them as evidence.",
+      );
+  }
+
   private async projectChanged(
     spaceId: string,
     actor: "human" | "agent",
@@ -926,6 +933,9 @@ class AppHost {
             project_task_start: "task-start",
             project_task_steps: "task-steps",
             project_task_finish: "task-finish",
+            project_task_check: "task-check",
+            project_chat_reply: "chat-reply",
+            project_aside_close: "aside-close",
           }[method],
           ...(source.kind === undefined ? {} : { asideKind: source.kind }),
         });
@@ -953,6 +963,13 @@ class AppHost {
         windowId,
         hostRequestSchema.parse({ kind: "create-space", ...source }),
       );
+    if (method === "space_update") {
+      const { spaceId, documentIds } = z
+        .object({ spaceId: z.string().uuid(), documentIds: z.array(z.string().uuid()) })
+        .parse({ ...source, spaceId: requestedSpace });
+      const current = this.spaces.space(spaceId).documentIds;
+      if (documentIds.some((id) => !current.includes(id))) this.requireOpenLibrary(spaceId);
+    }
     if (method === "space_update")
       return this.request(
         windowId,
@@ -1022,6 +1039,7 @@ class AppHost {
       const spaceId =
         z.string().uuid().optional().parse(requestedSpace) ??
         this.spaces.getSnapshot().defaultSpaceId;
+      this.requireOpenLibrary(spaceId);
       return this.library(spaceId, method, source);
     }
     if (method === "library_update" && source.pinned !== undefined) {

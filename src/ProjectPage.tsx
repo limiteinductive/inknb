@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { Button } from "react-aria-components";
-import { BookOpenCheck, ListChecks } from "lucide-react";
-import { awaitsHuman } from "./project";
+import { BookOpenCheck, ListChecks, MessageCircle } from "lucide-react";
+import { awaitsAnswer, awaitsHuman } from "./project";
 import type { Project, ProjectAside } from "./project";
 import { Aside } from "./ProjectAside";
+import ProjectChief from "./ProjectChief";
 import ProjectTasks from "./ProjectTasks";
 import { workspace } from "./window-workspace";
 
@@ -84,7 +85,9 @@ export default function ProjectPage() {
       data-inknb-scroll="true"
     >
       <div className="project-content" data-page={page}>
-        {page === "tasks" ? (
+        {page === "chief" ? (
+          <ProjectChief project={project} />
+        ) : page === "tasks" ? (
           <ProjectTasks project={project} taskId={taskId} />
         ) : (
           <>
@@ -102,12 +105,15 @@ export function ProjectLinks({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav aria-label="Project">
       {([
+        { page: "chief", label: "Chief of staff", icon: MessageCircle },
         { page: "tasks", label: "Tasks", icon: ListChecks },
         { page: "understanding", label: "Understanding", icon: BookOpenCheck },
       ] as const).map(({ page, label, icon: Icon }) => {
         const selected = open && current === page;
         const targets = new Set(
-          project?.[page === "tasks" ? "tasks" : "topics"].map(({ id }) => id),
+          page === "chief"
+            ? []
+            : project?.[page === "tasks" ? "tasks" : "topics"].map(({ id }) => id),
         );
         const waiting =
           (project?.asides.filter(
@@ -116,7 +122,8 @@ export function ProjectLinks({ onNavigate }: { onNavigate?: () => void }) {
           (page === "tasks"
             ? (project?.tasks.filter((task) => task.status === "review")
                 .length ?? 0)
-            : 0);
+            : 0) +
+          (page === "chief" && project && awaitsAnswer(project) ? 1 : 0);
         return (
           <Button
             key={page}

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import {
   ArrowLeft,
@@ -11,6 +10,7 @@ import {
   ChevronUp,
   CircleSlash,
   Clock,
+  ExternalLink,
   Flag,
   Plus,
   Split,
@@ -18,6 +18,7 @@ import {
 import { formatAge, formatMoment, isPastDay } from "./dates";
 import { awaitsHuman, dependents, isFinished, openBlockers, unreviewedSources } from "./project";
 import type { HumanProjectAction, Project, ProjectTask, TaskEvent } from "./project";
+import { invoke } from "@tauri-apps/api/core";
 import { act, Aside, perform } from "./ProjectAside";
 import { ChoicePicker, DayPicker, ShortcutTooltip } from "./PropertyPicker";
 import { workspace } from "./window-workspace";
@@ -29,10 +30,11 @@ type Patch = Extract<HumanProjectAction, { kind: "task-update" }>["patch"];
 const statusLabels: Record<Status, string> = {
   review: "To review",
   "in-progress": "In progress",
+  checking: "Being checked",
   todo: "To do",
   done: "Done",
 };
-const statusOrder: Status[] = ["review", "in-progress", "todo", "done"];
+const statusOrder: Status[] = ["review", "in-progress", "checking", "todo", "done"];
 
 function count(amount: number, singular: string): string {
   return `${amount} ${singular}${amount === 1 ? "" : "s"}`;
@@ -50,14 +52,14 @@ function StatusIcon({ task }: { task: ProjectTask }) {
   return (
     <svg className="task-status" data-status={task.status} viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="8" r="6.25" />
-      {task.status === "in-progress" && (
+      {(task.status === "in-progress" || task.status === "checking") && (
         <circle
           className="task-progress"
           cx="8"
           cy="8"
           r="2.25"
           pathLength="1"
-          strokeDasharray={`${Math.max(progress, 0.08)} 1`}
+          strokeDasharray={`${task.status === "checking" ? 1 : Math.max(progress, 0.08)} 1`}
           transform="rotate(-90 8 8)"
         />
       )}
@@ -65,6 +67,11 @@ function StatusIcon({ task }: { task: ProjectTask }) {
       {task.status === "done" && <path d="M5 8.2 7.2 10.3 11 6" />}
     </svg>
   );
+}
+
+function evidenceName(evidence: string): string {
+  if (evidence.startsWith("/")) return evidence.split("/").filter(Boolean).at(-1) ?? evidence;
+  return URL.parse(evidence)?.host ?? evidence;
 }
 
 function setDone(task: ProjectTask): void {
@@ -85,6 +92,7 @@ function taskNote(task: ProjectTask, tasks: ProjectTask[]): string | null {
   }
   const [source] = unreviewedSources(tasks, task.id);
   if (source) return `Built on unreviewed ${source.title}`;
+  if (task.status === "checking") return "Being checked";
   if (task.status === "in-progress")
     return task.steps.length
       ? `${task.steps.filter(({ done }) => done).length} of ${count(task.steps.length, "step")}`
@@ -269,11 +277,13 @@ function TaskList({
 }) {
   const groups =
     grouping === "status"
-      ? statusOrder.map((status) => ({
+      ? statusOrder.filter((status) => status !== "checking").map((status) => ({
           id: status as string,
           label: statusLabels[status],
           detail: null as string | null,
-          tasks: tasks.filter((task) => task.status === status),
+          tasks: tasks.filter(
+            (task) => (task.status === "checking" ? "in-progress" : task.status) === status,
+          ),
           milestone: undefined as string | undefined,
           add: status === "todo",
         }))
@@ -417,7 +427,7 @@ function Prose({
   );
 }
 
-function Composer({
+export function Composer({
   label,
   action,
   autoFocus,
@@ -495,39 +505,56 @@ const eventText: Record<TaskEvent["kind"], (event: TaskEvent) => string> = {
   redo: () => "Reopened, because work it was built on was sent back",
   done: () => "You marked this done",
   reopened: () => "You reopened this",
+  returned: ({ agentId }) => `${agentName(agentId)} checked the result and returned it`,
 };
 
+function Disclosure({
+  label,
+  detail,
+  open,
+  onToggle,
+}: {
+  label: string;
+  detail?: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const Icon = open ? ChevronDown : ChevronRight;
+  return (
+    <h2 className="task-disclosure">
+      <Button aria-expanded={open} onPress={onToggle}>
+        {label}
+        {detail && <small>{detail}</small>}
+        <Icon size={14} aria-hidden="true" />
+      </Button>
+    </h2>
+  );
+}
+
 function Activity({ task, asides }: { task: ProjectTask } & Pick<Project, "asides">) {
-  const entries: { at: string; id: string; content: ReactNode }[] = [
-    ...task.history.map((event) => ({
-      at: event.createdAt,
-      id: event.id,
-      content: (
-        <div className="task-event">
-          <p>
-            {eventText[event.kind](event)}
-            <time dateTime={event.createdAt} title={formatMoment(event.createdAt)}>
-              {formatAge(event.createdAt)}
-            </time>
-          </p>
-          {event.text && <p>{event.text}</p>}
-        </div>
-      ),
-    })),
-    ...asides
-      .filter((aside) => aside.targetId === task.id)
-      .map((aside) => ({
-        at: aside.messages[0].createdAt,
-        id: aside.id,
-        content: <Aside aside={aside} />,
-      })),
-  ].sort((first, second) => first.at.localeCompare(second.at));
+  const [open, setOpen] = useState(false);
   return (
     <section className="task-section" aria-label="Activity">
-      {entries.length > 0 && <h2>Activity</h2>}
-      {entries.map(({ id, content }) => (
-        <div key={id}>{content}</div>
-      ))}
+      {task.history.length > 0 && (
+        <Disclosure label="History" open={open} onToggle={() => setOpen(!open)} />
+      )}
+      {open &&
+        task.history.map((event) => (
+          <div key={event.id} className="task-event">
+            <p>
+              {eventText[event.kind](event)}
+              <time dateTime={event.createdAt} title={formatMoment(event.createdAt)}>
+                {formatAge(event.createdAt)}
+              </time>
+            </p>
+            {event.text && <p>{event.text}</p>}
+          </div>
+        ))}
+      {asides
+        .filter((aside) => aside.targetId === task.id && (open || !aside.resolved))
+        .map((aside) => (
+          <Aside key={aside.id} aside={aside} />
+        ))}
       <Composer
         label="Write to your agents"
         action="Send"
@@ -585,6 +612,7 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
   const later = new Set(dependents(tasks, task.id).map(({ id }) => id));
   const built = dependents(tasks, task.id).filter(({ status }) => status !== "todo").length;
   const { milestone, hours, due } = pickers(task, tasks, false);
+  const [showSteps, setShowSteps] = useState(false);
   const named = (ids: string[], items: { id: string; title: string }[]) =>
     items.filter(({ id }) => ids.includes(id)).map(({ title }) => title).join(", ");
   const blockers = named(task.blockedBy, tasks);
@@ -633,8 +661,34 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
         </section>
         {task.result && (
           <section className="task-section task-result" data-review={task.status === "review" || undefined}>
-            <h2>{isFinished(task) ? "Result" : "Previous result"}</h2>
+            <h2>
+              {isFinished(task)
+                ? "Result"
+                : task.status === "checking"
+                  ? "Result being checked"
+                  : "Previous result"}
+            </h2>
             <p>{task.result}</p>
+            {task.evidence && (
+              <Button
+                className="text-button task-evidence"
+                aria-label={`Open evidence: ${evidenceName(task.evidence)}`}
+                onPress={() =>
+                  void invoke("open_reference", {
+                    documentPath: null,
+                    reference: task.evidence,
+                  }).catch((error) => workspace.fail(error))
+                }
+              >
+                <ExternalLink size={14} aria-hidden="true" />
+                {evidenceName(task.evidence)}
+              </Button>
+            )}
+            {isFinished(task) && task.check && (
+              <p className="task-check">
+                Checked by {agentName(task.check.agentId)}. {task.check.note}
+              </p>
+            )}
             {mode === "send-back" ? (
               <Composer
                 autoFocus
@@ -664,12 +718,13 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
         )}
         {task.steps.length > 0 && (
           <section className="task-section">
-            <h2>
-              Agent steps
-              <small>
-                {task.steps.filter(({ done }) => done).length} of {task.steps.length}
-              </small>
-            </h2>
+            <Disclosure
+              label="Agent steps"
+              detail={`${task.steps.filter(({ done }) => done).length} of ${task.steps.length}`}
+              open={showSteps}
+              onToggle={() => setShowSteps(!showSteps)}
+            />
+            {showSteps && (
             <ul>
               {task.steps.map((step, index) => (
                 <li key={index} data-done={step.done || undefined}>
@@ -678,6 +733,7 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
                 </li>
               ))}
             </ul>
+            )}
           </section>
         )}
         <Activity task={task} asides={asides} />

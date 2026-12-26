@@ -13,8 +13,13 @@
   container-type: inline-size;
   padding: calc(var(--toolbar-height, 52px) + var(--space-2)) var(--space-6) var(--space-8);
 }
-.project-content[data-page="tasks"] {
+.project-content:is([data-page="tasks"], [data-page="chief"]) {
   max-width: 1040px;
+}
+.project-content[data-page="chief"] {
+  min-height: 100%;
+  padding-block-end: 0;
+  display: grid;
 }
 .project-content h1 {
   margin: 0 0 var(--space-6);
