@@ -183,6 +183,11 @@ function App() {
     workspace.getSnapshot,
   );
   useEffect(() => {
+    if (!library.ready || library.activeId) return;
+    const page = { tasks: "Project", chat: "Chief of staff", understanding: "Understanding" }[library.projectPage];
+    void getCurrentWindow().setTitle(`${library.spaceTitle} · ${page} · ink and butter`);
+  }, [library.ready, library.activeId, library.spaceTitle, library.projectPage]);
+  useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
       document.documentElement.dataset.theme =
@@ -302,6 +307,8 @@ function App() {
         return;
       }
       shortcuts.handle(event, workspace.getSnapshot().preferences, "application", command => {
+        if ((command === "undo" || command === "redo") && !workspace.active &&
+          event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]")) return false;
         void workspace.command(command).catch(error => workspace.fail(error));
       });
     };

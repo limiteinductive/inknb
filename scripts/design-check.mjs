@@ -124,6 +124,16 @@ for (const file of files.filter((file) => file.endsWith(".css"))) {
     rule.walkDecls((declaration) => {
       const property = declaration.prop;
       const value = declaration.value;
+      if (
+        /^(outline|box-shadow)$/.test(property) &&
+        value !== "none" &&
+        selectors.some((selector) =>
+          /\.task-prose:(?:focus|focus-within|focus-visible)\b|\.message-composer\s+(?:>\s*)?(?:\.task-prose|textarea)\b/.test(selector),
+        )
+      )
+        problems.push(
+          `${filename}:${declaration.source.start.line}: put composer focus on the outer field and use .task-field for standalone editors.`,
+        );
       const metric =
         /^(?:(?:min-|max-)?width|padding(?:-.+)?|margin(?:-.+)?|font(?:-.+)?|line-height|border-radius|box-shadow|background(?:-.+)?)$/.test(
           property,

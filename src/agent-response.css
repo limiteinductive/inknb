@@ -24,6 +24,11 @@
   font-family: var(--mono-font);
   font-size: 0.85em;
 }
+.response-content :not(pre) > code {
+  padding: 0.08em 0.3em;
+  background: var(--hover);
+  border-radius: var(--space-1);
+}
 .response-content pre {
   padding: 12px;
   background: var(--hover);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import {
   ArrowLeft,
@@ -12,7 +12,9 @@ import {
   ExternalLink,
   Flag,
   Plus,
-  Split,
+  Lock,
+  LockOpen,
+  CornerDownRight,
 } from "lucide-react";
 import { formatAge, formatMoment, isPastDay } from "./dates";
 import { awaitsHuman, dependents, isFinished, openBlockers, unreviewedSources } from "./project";
@@ -22,6 +24,9 @@ import { MessageComposer } from "./MessageComposer";
 import { act, Aside, perform } from "./ProjectAside";
 import { ChoicePicker, DayPicker, ShortcutTooltip } from "./PropertyPicker";
 import { workspace } from "./window-workspace";
+import { projectTree } from "./project-tree";
+import IconButton from "./IconButton";
+import { ProjectUndo } from "./ProjectUndo";
 import "./project-tasks.css";
 
 type Status = ProjectTask["status"];
@@ -46,23 +51,11 @@ function agentName(agentId: string | null): string {
 }
 
 function StatusIcon({ task }: { task: ProjectTask }) {
-  const progress = task.steps.length
-    ? task.steps.filter(({ done }) => done).length / task.steps.length
-    : 0;
   return (
     <svg className="task-status" data-status={task.status} viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="8" r="6.25" />
-      {(task.status === "in-progress" || task.status === "checking") && (
-        <circle
-          className="task-progress"
-          cx="8"
-          cy="8"
-          r="2.25"
-          pathLength="1"
-          strokeDasharray={`${task.status === "checking" ? 1 : Math.max(progress, 0.08)} 1`}
-          transform="rotate(-90 8 8)"
-        />
-      )}
+      {task.status === "in-progress" && <path d="M6 5 11 8 6 11Z" fill="currentColor" stroke="none" />}
+      {task.status === "checking" && <path d="M8 4v4l2 1" />}
       {task.status === "review" && <circle className="task-dot" cx="8" cy="8" r="2.75" />}
       {task.status === "done" && <path d="M5 8.2 7.2 10.3 11 6" />}
     </svg>
@@ -92,7 +85,6 @@ function taskNote(task: ProjectTask, tasks: ProjectTask[]): string | null {
   }
   const [source] = unreviewedSources(tasks, task.id);
   if (source) return `Built on unreviewed ${source.title}`;
-  if (task.status === "checking") return "Being checked";
   if (task.status === "in-progress")
     return task.steps.length
       ? `${task.steps.filter(({ done }) => done).length} of ${count(task.steps.length, "step")}`
@@ -187,17 +179,86 @@ function pickers(task: ProjectTask, tasks: ProjectTask[], compact: boolean) {
   };
 }
 
+function toggleLock(task: ProjectTask) {
+  void act({ kind: "task-lock", id: task.id, locked: !task.locked });
+}
+
+function ItemLock({ task, compact = false }: { task: ProjectTask; compact?: boolean }) {
+  const toggle = () => toggleLock(task);
+  const Icon = task.locked ? Lock : LockOpen;
+  const label = task.locked ? "Unlock item" : "Lock item";
+  if (compact)
+    return (
+      <span className="task-row-lock" data-locked={task.locked || undefined}>
+        <IconButton icon={Icon} appearance="glyph" label={`${label} (L)`} onPress={toggle} />
+      </span>
+    );
+  return (
+    <ShortcutTooltip label={task.locked ? "Let agents reorganize this item" : "Keep this item, its blockers and direct sub-items in place"} shortcut="l">
+      <Button
+        className="text-button task-lock"
+        data-shortcut="l"
+        aria-pressed={task.locked}
+        aria-label={label}
+        aria-description="Prevents agents from moving this item or changing its blockers and immediate sub-items."
+        onPress={toggle}
+      >
+        <Icon size={14} aria-hidden="true" />
+        {task.locked ? "Locked" : "Lock"}
+      </Button>
+    </ShortcutTooltip>
+  );
+}
+
 function TaskRow({
   task,
   tasks,
   asides,
   showMilestone,
-}: { task: ProjectTask; showMilestone: boolean } & Pick<Project, "tasks" | "asides">) {
+  groupedByStatus = false,
+  branch,
+}: {
+  task: ProjectTask;
+  showMilestone: boolean;
+  groupedByStatus?: boolean;
+  branch?: {
+    depth: number;
+    size: number;
+    summary?: string;
+    expanded: boolean;
+    toggle: () => void;
+    more: number;
+    showAll: () => void;
+  };
+} & Pick<Project, "tasks" | "asides">) {
   const open = asides.filter((aside) => aside.targetId === task.id && awaitsHuman(aside)).length;
-  const note = taskNote(task, tasks);
+  const result = isFinished(task) || task.status === "checking" ? task.result : null;
+  const blocked = task.status === "todo" && openBlockers(task, tasks).length > 0;
+  const note = result ?? taskNote(task, tasks);
+  const state = blocked ? "Blocked" : branch?.summary ?? statusLabels[task.status];
+  const showState = !blocked && !(branch?.expanded && branch.summary) &&
+    (!groupedByStatus || task.status === "checking");
+  const ExpandIcon = branch?.expanded ? ChevronDown : ChevronRight;
   const { milestone, hours, due } = pickers(task, tasks, true);
   return (
-    <div className="task-row" data-done={task.status === "done" || undefined}>
+    <div
+      className="task-row"
+      data-done={task.status === "done" || undefined}
+      data-task-id={task.id}
+      data-parent={task.parentId ?? ""}
+      data-depth={branch?.depth}
+      style={branch ? { paddingInlineStart: `min(${branch.depth * 1.5}rem, 25%)` } : undefined}
+    >
+      {branch && (branch.size ? (
+        <Button
+          className="task-step task-fold"
+          aria-label={`${branch.expanded ? "Collapse" : "Expand"} ${task.title}, ${count(branch.size, "item")}`}
+          aria-expanded={branch.expanded}
+          onPress={branch.toggle}
+        >
+          <ExpandIcon size={15} aria-hidden="true" />
+        </Button>
+      ) : <span className="task-indent" />)}
       <Button
         className="task-toggle"
         aria-label={`${task.status === "done" ? "Reopen" : "Mark done"}: ${task.title}`}
@@ -207,15 +268,23 @@ function TaskRow({
       </Button>
       <Button
         className="task-open"
-        aria-label={[task.title, statusLabels[task.status], note, open && count(open, "open thread")]
+        aria-label={[task.title, state, note, open && count(open, "open thread")]
           .filter(Boolean)
           .join(", ")}
         data-inknb-control={`project.task:${task.id}`}
         onPress={() => workspace.showProject("tasks", task.id)}
       >
-        <span>{task.title}</span>
-        {note && <small>{note}</small>}
+        <span className="task-name">{task.title}</span>
+        {showState && <small className="task-state" data-status={task.status}>{state}</small>}
+        {note && <small className="task-note" data-blocked={blocked || undefined} title={note}>{note}</small>}
       </Button>
+      {!!branch?.more && (
+        <Button className="text-button task-more" aria-label={`Show ${branch.more} more under ${task.title}`}
+          onPress={branch.showAll}>
+          Show {branch.more} more
+        </Button>
+      )}
+      <ItemLock task={task} compact />
       {open > 0 && (
         <span className="count-badge" aria-hidden="true">
           {open}
@@ -234,13 +303,14 @@ function TaskRow({
   );
 }
 
-function AddTask({ milestone }: { milestone?: string }) {
+function AddTask({ milestone, parentId }: { milestone?: string; parentId?: string }) {
+  const label = parentId ? "Add sub-item" : "Add item";
   return (
-    <label className="task-add" title="Add a task (C)">
+    <label className="task-add" title={`${label} (C)`}>
       <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
       <input
-        aria-label="Add a task"
-        placeholder="Add a task"
+        aria-label={label}
+        placeholder={label}
         data-add-task
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
@@ -249,9 +319,9 @@ function AddTask({ milestone }: { milestone?: string }) {
           const title = input.value.trim();
           if (event.key !== "Enter" || !title) return;
           const id = crypto.randomUUID();
-          void perform({ kind: "task-add", id, title })
+          void perform({ kind: "task-add", id, title, parentId })
             .then(() => {
-              input.value = "";
+              if (input.value.trim() === title) input.value = "";
               if (milestone) return perform({ kind: "task-update", id, patch: { milestone } });
             })
             .catch((error) => workspace.fail(error));
@@ -262,20 +332,89 @@ function AddTask({ milestone }: { milestone?: string }) {
 }
 
 interface ListView {
-  grouping: "status" | "milestone";
+  grouping: "overview" | "status" | "milestone";
+  expanded: ReadonlySet<string>;
   folded: ReadonlySet<string>;
 }
 
-function TaskList({
-  project: { tasks, asides },
-  view: { grouping, folded },
-  onView,
-}: {
+type ListProps = {
   project: Project;
   view: ListView;
   onView: (view: ListView) => void;
-}) {
-  const groups =
+};
+
+function Overview({ project, view, onView }: ListProps) {
+  const { tasks, asides } = project;
+  const tree = projectTree(tasks, new Set(asides.filter(awaitsHuman).map(aside => aside.targetId)));
+  const done = tree.roots.filter(task => !tree.unfinished.has(task.id));
+  const toggle = (key: string, open: boolean) => {
+    const expanded = new Set(view.expanded);
+    const folded = new Set(view.folded);
+    if (open) {
+      expanded.delete(key);
+      folded.add(key);
+    } else {
+      folded.delete(key);
+      expanded.add(key);
+    }
+    onView({ ...view, expanded, folded });
+  };
+  const rendered = new Set<string>();
+  const row = (task: ProjectTask, depth: number): React.ReactNode => {
+    if (rendered.has(task.id)) return null;
+    rendered.add(task.id);
+    const children = tree.children.get(task.id) ?? [];
+    const active = children.filter(child => tree.active.has(child.id) || tree.blocked.has(child.id) || child.locked);
+    const shown = view.folded.has(task.id) ? [] : view.expanded.has(task.id) ? children : active;
+    const open = shown.length > 0;
+    return (
+      <li key={task.id}>
+        <TaskRow
+          task={task}
+          tasks={tasks}
+          asides={asides}
+          showMilestone={false}
+          branch={{
+            depth,
+            size: children.length,
+            expanded: open,
+            summary: tree.summaries.get(task.id),
+            toggle: () => toggle(task.id, open),
+            more: open ? children.length - shown.length : 0,
+            showAll: () => toggle(task.id, false),
+          }}
+        />
+        {open && <ul>{shown.map(child => row(child, depth + 1))}</ul>}
+      </li>
+    );
+  };
+  return (
+    <>
+      <ul className="task-outline" data-flat={tree.roots.length === tasks.length || undefined}>
+        {tree.roots.filter(task => tree.unfinished.has(task.id)).map(task => row(task, 0))}
+      </ul>
+      <AddTask />
+      {done.length > 0 && (
+        <section className="task-group">
+          <Disclosure label="Done" detail={String(done.length)} open={!view.folded.has("done")}
+            onToggle={() => toggle("done", !view.folded.has("done"))} />
+          {!view.folded.has("done") && <ul>{done.map(task => row(task, 0))}</ul>}
+        </section>
+      )}
+    </>
+  );
+}
+
+function TaskList({ project, view, onView }: ListProps) {
+  const { tasks, asides } = project;
+  const { grouping, folded } = view;
+  const views = [
+    { id: "overview", label: "Overview" },
+    { id: "status", label: "Status" },
+    { id: "milestone", label: "Milestones" },
+  ] as const;
+  const selected = views.find(view => view.id === grouping)!;
+  const groups = grouping === "overview" ? [] :
     grouping === "status"
       ? statusOrder.filter((status) => status !== "checking").map((status) => ({
           id: status as string,
@@ -303,29 +442,40 @@ function TaskList({
   return (
     <>
       <header className="task-header">
-        <h1 id="project-heading">Tasks</h1>
-        {(grouping === "milestone" || tasks.some(({ milestone }) => milestone)) && (
-          <div className="task-views" role="group" aria-label="Group tasks by">
-            {(["status", "milestone"] as const).map((option) => (
-              <Button
-                key={option}
-                aria-pressed={grouping === option}
-                onPress={() => onView({ grouping: option, folded })}
-              >
-                {option === "status" ? "Status" : "Milestones"}
-              </Button>
-            ))}
-          </div>
+        <h1 id="project-heading">Project</h1>
+        {tasks.length > 0 && (
+          <MenuTrigger>
+            <Button className="text-button task-view" aria-label={`Project view: ${selected.label}`}>
+              {selected.label}
+              <ChevronDown size={14} aria-hidden="true" />
+            </Button>
+            <Popover className="menu-popover" placement="bottom end" offset={4}>
+              <Menu className="menu" aria-label="Project view" selectionMode="single"
+                selectedKeys={[grouping]}
+                onAction={key => {
+                  const option = views.find(view => view.id === key);
+                  if (option) onView({ ...view, grouping: option.id });
+                }}>
+                {views.map(({ id, label }) => (
+                  <MenuItem key={id} id={id} className="menu-item" textValue={label}>
+                    <span>{label}</span>
+                    {grouping === id && <Check size={14} aria-hidden="true" />}
+                  </MenuItem>
+                ))}
+              </Menu>
+            </Popover>
+          </MenuTrigger>
         )}
-        <Button
-          className="text-button"
-          data-inknb-control="project.boundary"
-          onPress={() => void workspace.openBoundary().catch((error) => workspace.fail(error))}
-        >
-          <Split size={14} aria-hidden="true" />
-          Boundary
-        </Button>
       </header>
+      {!tasks.length && (
+        <p className="project-hint">
+          <Button className="text-button task-contact" onPress={() => workspace.showProject("chat")}>
+            Tell your chief of staff
+          </Button>{" "}
+          what you want to achieve, or add an item here.
+        </p>
+      )}
+      {grouping === "overview" && <Overview project={project} view={view} onView={onView} />}
       {groups.map((group) => {
         if (!group.tasks.length && !group.add) return null;
         const open = !folded.has(group.id);
@@ -339,7 +489,7 @@ function TaskList({
                     const next = new Set(folded);
                     if (open) next.add(group.id);
                     else next.delete(group.id);
-                    onView({ grouping, folded: next });
+                    onView({ ...view, folded: next });
                   }}
                 >
                   {group.label}
@@ -360,18 +510,14 @@ function TaskList({
                   tasks={tasks}
                   asides={asides}
                   showMilestone={grouping === "status"}
+                  groupedByStatus={grouping === "status"}
                 />
               ))}
             {open && group.add && <AddTask milestone={group.milestone} />}
           </section>
         );
       })}
-      {!tasks.length && (
-        <p className="project-hint">
-          Write what you want done. Your agents break it into steps, and bring back what you
-          should review.
-        </p>
-      )}
+      <ProjectUndo project={project} />
     </>
   );
 }
@@ -382,6 +528,8 @@ function Prose({
   prompt,
   heading,
   multiline,
+  autoFocus,
+  onCancel,
   onSave,
 }: {
   label: string;
@@ -389,14 +537,17 @@ function Prose({
   prompt?: string;
   heading?: boolean;
   multiline?: boolean;
+  autoFocus?: boolean;
+  onCancel?: () => void;
   onSave: (value: string | null) => void;
 }) {
   const [draft, setDraft] = useState(value ?? "");
   const cancelled = useRef(false);
   useEffect(() => setDraft(value ?? ""), [value]);
   return (
-    <span className={heading ? "task-prose task-title" : "task-prose"} data-value={draft || prompt}>
+    <span className="task-prose task-field" data-value={draft || prompt}>
       <textarea
+        autoFocus={autoFocus}
         aria-label={label}
         placeholder={prompt}
         rows={1}
@@ -420,6 +571,7 @@ function Prose({
           const next = draft.trim();
           if (cancelled.current || (heading && !next)) setDraft(value ?? "");
           else if (next !== (value ?? "")) onSave(next || null);
+          if (cancelled.current) onCancel?.();
           cancelled.current = false;
         }}
       />
@@ -527,7 +679,7 @@ function StatusMenu({ task, onDelete }: { task: ProjectTask; onDelete: () => voi
             {task.status === "done" ? "Reopen" : "Mark done"}
           </MenuItem>
           <MenuItem id="delete" className="menu-item">
-            Delete task
+            Delete item
           </MenuItem>
         </Menu>
       </Popover>
@@ -535,29 +687,81 @@ function StatusMenu({ task, onDelete }: { task: ProjectTask; onDelete: () => voi
   );
 }
 
+function IssueFields({ task, update }: { task: ProjectTask; update: (patch: Patch) => void }) {
+  const [editing, setEditing] = useState({ brief: false, doneWhen: false });
+  const fields = [
+    { key: "brief", label: "Brief", action: "Add context", prompt: "What should the agents know?" },
+    { key: "doneWhen", label: "Done when", action: "Set completion criteria", prompt: "What would settle this?" },
+  ] as const;
+  const missing = fields.filter(field => !task[field.key] && !editing[field.key]);
+  return (
+    <>
+      {fields.map(({ key, label, prompt }) => (task[key] || editing[key]) && (
+        <section key={key} className="task-section">
+          <h2>{label}</h2>
+          <Prose
+            multiline
+            autoFocus={editing[key]}
+            label={label}
+            prompt={prompt}
+            value={task[key]}
+            onSave={value => update({ [key]: value })}
+            onCancel={() => setEditing(current => ({ ...current, [key]: false }))}
+          />
+        </section>
+      ))}
+      {!!missing.length && (
+        <div className="task-field-actions">
+          {missing.map(({ key, action }) => (
+            <Button key={key} className="text-button" onPress={() => setEditing(current => ({ ...current, [key]: true }))}>
+              <Plus size={14} aria-hidden="true" />{action}
+            </Button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
   const { tasks, topics, asides } = project;
   const [mode, setMode] = useState<"read" | "send-back" | "delete">("read");
   const update = (patch: Patch) => void act({ kind: "task-update", id: task.id, patch });
-  const order = orderTasks(tasks, tasks);
+  const tree = projectTree(tasks);
+  const order = tree.order;
+  const path = tree.ancestors(task);
+  const children = tree.children.get(task.id) ?? [];
   const position = order.findIndex(({ id }) => id === task.id);
   const later = new Set(dependents(tasks, task.id).map(({ id }) => id));
   const built = dependents(tasks, task.id).filter(({ status }) => status !== "todo").length;
   const { milestone, hours, due } = pickers(task, tasks, false);
   const [showSteps, setShowSteps] = useState(false);
+  const [allChildren, setAllChildren] = useState(false);
+  const visibleChildren = allChildren ? children : children.filter((child, index) =>
+    index < 5 || tree.active.has(child.id) || tree.blocked.has(child.id) || child.locked);
   const named = (ids: string[], items: { id: string; title: string }[]) =>
     items.filter(({ id }) => ids.includes(id)).map(({ title }) => title).join(", ");
   const blockers = named(task.blockedBy, tasks);
   return (
     <article className="task-page" aria-label={task.title}>
-      <nav aria-label="Task">
+      <nav aria-label="Item">
         <Button className="text-button" data-back onPress={() => workspace.showProject("tasks")}>
           <ArrowLeft size={14} aria-hidden="true" />
-          Tasks
+          Project
         </Button>
+        <div className="task-path">
+          {path.map(parent => (
+            <Button key={parent.id} className="text-button"
+              onPress={() => workspace.showProject("tasks", parent.id)}>
+              <ChevronRight size={14} aria-hidden="true" />
+              <span title={parent.title}>{parent.title}</span>
+            </Button>
+          ))}
+        </div>
+        <ItemLock task={task} />
         {[
-          { label: "Previous task", target: order[position - 1], icon: ChevronUp, key: "previous" },
-          { label: "Next task", target: order[position + 1], icon: ChevronDown, key: "next" },
+          { label: "Previous item", target: order[position - 1], icon: ChevronUp, key: "previous" },
+          { label: "Next item", target: order[position + 1], icon: ChevronDown, key: "next" },
         ].map(({ label, target, icon: Icon, key }) => (
           <Button
             key={key}
@@ -573,34 +777,11 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
       </nav>
       <div className="task-body">
         <h1 id="project-heading">
-          <Prose heading label="Task" value={task.title} onSave={(title) => title && update({ title })} />
+          <Prose heading label="Item" value={task.title} onSave={(title) => title && update({ title })} />
         </h1>
-        <Prose
-          multiline
-          label="Brief"
-          prompt="Add context for your agents"
-          value={task.brief}
-          onSave={(brief) => update({ brief })}
-        />
-        <section className="task-section">
-          <h2>Done when</h2>
-          <Prose
-            multiline
-            label="Done when"
-            prompt="List the results that would settle this"
-            value={task.doneWhen}
-            onSave={(doneWhen) => update({ doneWhen })}
-          />
-        </section>
         {task.result && (
           <section className="task-section task-result" data-review={task.status === "review" || undefined}>
-            <h2>
-              {isFinished(task)
-                ? "Result"
-                : task.status === "checking"
-                  ? "Result being checked"
-                  : "Previous result"}
-            </h2>
+            <h2>{isFinished(task) || task.status === "checking" ? "Result" : "Previous result"}</h2>
             <p>{task.result}</p>
             {task.evidence && (
               <Button
@@ -650,6 +831,7 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
             )}
           </section>
         )}
+        <IssueFields task={task} update={update} />
         {task.steps.length > 0 && (
           <section className="task-section">
             <Disclosure
@@ -670,13 +852,25 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
             )}
           </section>
         )}
+        <section className="task-section task-children">
+          {children.length > 0 && <h2>Sub-items</h2>}
+          {visibleChildren.map(child => (
+            <TaskRow key={child.id} task={child} tasks={tasks} asides={asides} showMilestone={false} />
+          ))}
+          {visibleChildren.length < children.length && (
+            <Button className="text-button task-more" onPress={() => setAllChildren(true)}>
+              Show {children.length - visibleChildren.length} more
+            </Button>
+          )}
+          <AddTask parentId={task.id} />
+        </section>
         <Activity task={task} asides={asides} />
       </div>
       <aside className="task-properties" aria-label="Properties">
         <StatusMenu task={task} onDelete={() => setMode("delete")} />
         {mode === "delete" && (
-          <div className="task-delete" role="alertdialog" aria-label="Delete this task?">
-            <p>Delete this task and its activity?</p>
+          <div className="task-delete" role="alertdialog" aria-label="Delete this item?">
+            <p>Delete this item and its activity? This clears project undo history.{children.length > 0 && " Its sub-items will move up one level."}</p>
             <Button className="task-button task-danger" autoFocus onPress={() => {
               workspace.showProject("tasks");
               void act({ kind: "task-remove", id: task.id });
@@ -691,6 +885,21 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
         {due}
         {hours}
         {milestone}
+        <ChoicePicker
+          label="Parent"
+          shortcut="p"
+          icon={CornerDownRight}
+          prompt="Set parent"
+          placeholder="Find a parent"
+          empty="No matching items"
+          value={path.at(-1)?.title ?? null}
+          options={order.filter(item => item.id !== task.id &&
+            !tree.ancestors(item).some(parent => parent.id === task.id))
+            .map(({ id, title }) => ({ id, label: title }))}
+          selected={task.parentId ? [task.parentId] : []}
+          clear="Move to top level"
+          onChange={([parentId]) => update({ parentId: parentId ?? null })}
+        />
         <ChoicePicker
           multiple
           label="Topics"
@@ -711,8 +920,8 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
           shortcut="b"
           icon={CircleSlash}
           prompt="Add blocker"
-          placeholder="Find a task"
-          empty="No other tasks match"
+          placeholder="Find an item"
+          empty="No other items match"
           value={
             blockers
               ? `${openBlockers(task, tasks).length ? "Blocked by" : "After"} ${blockers}`
@@ -735,18 +944,19 @@ function TaskPage({ task, project }: { task: ProjectTask; project: Project }) {
   );
 }
 
-function useTaskKeys(): void {
+function useTaskKeys(project: Project, taskId: string | null): void {
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
       if (
-        event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.defaultPrevented ||
+        event.isComposing || event.defaultPrevented ||
         target.closest("input, textarea, [contenteditable], [role=dialog], [role=menu]")
       )
         return;
       const page = document.querySelector<HTMLElement>(".project-tasks");
       if (!page || document.querySelector("[role=dialog], [role=menu]")) return;
       const key = event.key.toLowerCase();
+      if (event.metaKey || event.ctrlKey) return;
       const press = (selector: string, scope: Element = page) => {
         const element = scope.querySelector<HTMLElement>(selector);
         if (!element) return false;
@@ -755,6 +965,43 @@ function useTaskKeys(): void {
         return true;
       };
       const row = target.closest(".task-row");
+      if (row?.hasAttribute("data-depth")) {
+        const id = row.getAttribute("data-task-id")!;
+        const parentId = row.getAttribute("data-parent");
+        const button = row.querySelector(".task-fold");
+        if (event.altKey && (key === "arrowup" || key === "arrowdown")) {
+          event.preventDefault();
+          const siblings = project.tasks.filter(item => (item.parentId ?? "") === parentId);
+          const index = siblings.findIndex(item => item.id === id);
+          const next = index + (key === "arrowup" ? -1 : 1);
+          if (siblings[next]) void act({ kind: "task-update", id, patch: {
+            beforeId: siblings[next < index ? next : next + 1]?.id ?? null,
+          } });
+          return;
+        }
+        if (key === "arrowleft" || key === "arrowright") {
+          event.preventDefault();
+          const left = key === "arrowleft";
+          if (button && (button.getAttribute("aria-expanded") === "true") === left)
+            press(".task-fold", row);
+          else if (!left && row.querySelector(".task-more")) press(".task-more", row);
+          else if (left && parentId)
+            page.querySelector<HTMLElement>(`[data-task-id="${parentId}"] .task-open`)?.focus();
+          else if (!left)
+            page.querySelector<HTMLElement>(`[data-parent="${id}"] .task-open`)?.focus();
+          return;
+        }
+      }
+      if (event.altKey) return;
+      if (key === "l") {
+        const id = row?.getAttribute("data-task-id") ?? taskId;
+        const item = project.tasks.find(task => task.id === id);
+        if (item && !event.repeat) {
+          event.preventDefault();
+          toggleLock(item);
+        }
+        return;
+      }
       if (key.length === 1 && /[a-z]/.test(key) && press(`[data-shortcut="${key}"]`, row ?? page.querySelector(".task-page") ?? document.createElement("i")))
         return;
       if (row && key === "s") return void press(".task-toggle", row);
@@ -779,13 +1026,25 @@ function useTaskKeys(): void {
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, []);
+  }, [project, taskId]);
 }
 
 export default function ProjectTasks({ project, taskId }: { project: Project; taskId: string | null }) {
-  useTaskKeys();
-  const [view, setView] = useState<ListView>({ grouping: "status", folded: new Set(["done"]) });
+  useTaskKeys(project, taskId);
+  const [view, setView] = useState<ListView>({ grouping: "overview", folded: new Set(["done"]), expanded: new Set() });
   const task = project.tasks.find(({ id }) => id === taskId);
+  const previous = useRef<string | null>(null);
+  const scroll = useRef(0);
+  useLayoutEffect(() => {
+    const page = document.querySelector<HTMLElement>(".project-page");
+    if (!page) return;
+    if (taskId && !previous.current) scroll.current = page.scrollTop;
+    page.scrollTop = taskId ? 0 : scroll.current;
+    if (!taskId && previous.current) {
+      page.querySelector<HTMLElement>(`[data-task-id="${previous.current}"] .task-open`)?.focus({ preventScroll: true });
+    }
+    previous.current = taskId;
+  }, [taskId]);
   return (
     <div className="project-tasks">
       {task ? <TaskPage key={task.id} task={task} project={project} /> : <TaskList project={project} view={view} onView={setView} />}

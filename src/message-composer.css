@@ -1,20 +1,21 @@
 .message-composer {
   --composer-inset: var(--space-2);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(55%);
   align-items: end;
   column-gap: var(--space-3);
   padding: var(--composer-inset);
   color: var(--ink);
-  font: var(--text-heading-size)/22px var(--interface-font);
+  font: var(--aside-text-size)/22px var(--interface-font);
   background: var(--field-surface);
   border: 1px solid var(--line);
   border-radius: calc(var(--control-small-height) / 2 + var(--composer-inset));
+  box-shadow: var(--composer-shadow);
   cursor: text;
   transition: border-color var(--feedback);
 }
-.message-composer:focus-within {
-  border-color: color-mix(in srgb, var(--muted) 60%, var(--line));
+.message-composer:has(textarea:focus) {
+  border-color: var(--composer-focus);
 }
 .message-composer > .task-prose {
   min-width: 0;
@@ -32,6 +33,12 @@
 }
 .message-composer textarea::placeholder {
   color: var(--placeholder);
+}
+.message-error {
+  grid-column: 1 / -1;
+  padding: var(--space-1) var(--space-2);
+  color: var(--danger);
+  font: var(--text-detail-size)/var(--text-detail-height) var(--interface-font);
 }
 .message-composer-controls {
   display: flex;
@@ -62,8 +69,8 @@
   place-items: center;
   width: var(--control-small-height);
   height: var(--control-small-height);
-  color: var(--on-accent);
-  background: var(--accent);
+  color: var(--surface);
+  background: var(--ink);
   border-radius: 50%;
   transition:
     color var(--feedback),
@@ -91,4 +98,22 @@
   .message-composer-send {
     transition: none;
   }
+}
+.composer-command {
+  display: flex;
+  align-items: baseline;
+  grid-column: 1 / -1;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  color: var(--muted);
+  text-align: start;
+  font: var(--text-body-size)/var(--text-body-height) var(--interface-font);
+  border-radius: var(--radius-control);
+}
+.composer-command strong {
+  color: var(--ink);
+  font-weight: var(--weight-heading);
+}
+.composer-command:is([data-hovered], [data-focus-visible]) {
+  background: var(--hover);
 }

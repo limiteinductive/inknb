@@ -4,6 +4,8 @@
 
 ## Space and alignment
 
+Keep the paper grain and ink and butter palette across the workspace. Preserve negative space around the primary content. Let related controls share a row or collapse into a disclosure before adding a permanent column.
+
 Use the 4, 8, 12, 16, 24, and 32 pixel spacing tokens. Use a named control token for a target's dimensions.
 
 A panel has one 16 pixel content gutter. Its heading, empty message, detail text, and row labels share that left edge. List containers reserve 4 pixels around rows. Each row supplies the remaining 12 pixels. Nested cards have their own content gutter.
@@ -123,7 +125,7 @@ Passage annotations use the shared note material, control radius, spacing, and e
 
 ## Message composer
 
-Chat, task notes, send-back reasons, and aside replies share one message composer. Clicking anywhere in its box focuses the text. The send button stays neutral until there is something to send. The box holds one row until the text wraps, then the controls move below the text. Text scrolls after eleven lines. Unsent text survives leaving the page, but not closing the app. The corner radius follows the round send button plus the inset around it.
+Chat, task notes, send-back reasons, and aside replies share one message composer. Clicking anywhere in its box focuses the text. The send button stays neutral until there is something to send. The box holds one row until the text wraps, then the controls move below the text. Text scrolls after eleven lines. Unsent text survives leaving the page, but not closing the app. The corner radius follows the round send button plus the inset around it. One focus border follows the outer field. The inner text area has no second outline.
 
 ## Understanding
 
@@ -131,6 +133,8 @@ The page pairs a skill map with one lesson. The map lists each topic with a five
 
 ## Reading agent messages
 
-Chat text is 15 pixels on a 24 pixel line, about 75 characters wide, and never justified. Paragraphs use `text-wrap: pretty` and the question uses `balance`. A name and its number, such as Stage 1, stay on one line. These follow WCAG 2.2 success criterion 1.4.8 and Chrome's typography guidance. The question is the only semibold line besides list labels.
+The conversation and composer share a centered column up to 656 pixels wide. Leave 40 pixels between turns and 8 pixels between a sender and their message. Keep the margins clear for passage notes. Show the waiting list on demand above the composer.
+
+Chat text is 15 pixels on a 24 pixel line and never justified. Paragraphs use `text-wrap: pretty` and the question uses `balance`. A name and its number, such as Stage 1, stay on one line. These follow WCAG 2.2 success criterion 1.4.8 and Chrome's typography guidance. The question is the only semibold line besides list labels.
 
 Agents link to tasks, topics, documents, and the boundary with `inknb://` addresses. A link opens the item in the workspace. The app refuses a message that links to a task or topic that does not exist.

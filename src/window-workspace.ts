@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { getVersion, sendableSteps } from "prosemirror-collab";
 import { z } from "zod";
 import { activity, hostUnavailable } from "./activity";
+import { boundaryTitle } from "./project";
 import { shareValue } from "./snapshot-sharing";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { inspectInterface, actOnInterface } from "./ui-control";
@@ -269,7 +270,7 @@ class WindowWorkspace implements DocumentHost {
             documents,
             decisions: shareValue(this.state.decisions, snapshot.decisions),
             collections: snapshot.library.collections,
-            activeId,
+            activeId: documents.some(entry => entry.id === activeId && entry.title === boundaryTitle) ? null : activeId,
             ready: true,
             error: snapshot.library.error,
             collapsedIds: layout.collapsedIds,
@@ -483,6 +484,14 @@ class WindowWorkspace implements DocumentHost {
     }
   }
   async command(command: string): Promise<void> {
+    if (command === "undo" && !this.state.activeId && this.state.projectPage === "tasks" &&
+        !this.state.projectItemId && !this.state.commandSurface &&
+        !document.activeElement?.closest("input, textarea, [contenteditable], [role=dialog], [role=menu]")) {
+      const project = this.state.spaceRegistry?.spaces.find(space => space.id === this.state.spaceId)?.project;
+      if (project?.structureUndo.length)
+        await this.request({ kind: "project", action: { kind: "project-undo", revision: project.structureRevision } });
+      return;
+    }
     if (command === "commands" || command === "project-search" || command === "agents" || command === "decisions" || command === "resources" || command === "history") {
       activity.update({ open: false });
       const toggles = command === "commands" || command === "project-search";
@@ -664,19 +673,16 @@ class WindowWorkspace implements DocumentHost {
       };
     return result;
   }
-  async openBoundary(): Promise<void> {
-    const { documentId } = z
-      .object({ documentId: z.string().uuid() })
-      .parse(await this.request({ kind: "boundary" }));
-    await this.refresh();
-    await this.activate(documentId);
-  }
   showProject(page: ProjectPageName, itemId: string | null = null): void {
     this.beforeNavigation();
     this.update({ activeId: null, projectPage: page, projectItemId: itemId });
     void this.refresh().catch((error) => this.fail(error));
   }
   async activate(identity: string): Promise<void> {
+    if (this.state.documents.some(entry => entry.id === identity && entry.title === boundaryTitle)) {
+      this.showProject("chat");
+      return;
+    }
     if (!this.state.documents.some((entry) => entry.id === identity))
       throw Error("This document is outside this space.");
     if (this.state.activeId === identity && this.sessions.has(identity)) return;

@@ -1,5 +1,9 @@
 import { expect, test } from "vitest";
 import {
+  acknowledgeChat,
+  agentProject,
+  passageEvent,
+  pendingChat,
   agentProjectActionSchema,
   applyAgentAction,
   applyHumanAction,
@@ -9,7 +13,7 @@ import {
   unreviewedSources,
 } from "./project";
 import { parseDay } from "./dates";
-import type { Project } from "./project";
+import type { AgentProjectAction, Project } from "./project";
 import { Spaces, spacesSchema } from "./spaces";
 
 const empty = projectSchema.parse({});
@@ -293,11 +297,11 @@ test("keeps at most one unanswered message from the coordinator", () => {
   const say = (messageId: string, text: string) =>
     ({ kind: "chat-reply", messageId, text, question: null }) as const;
   const joined = applyAgentAction(empty, join("Neon"), "gemini:1");
-  let project = applyHumanAction(joined, { kind: "chat-send", id: soil, text: "Where are we?", comments: [], to: null });
+  let project = applyHumanAction(joined, { kind: "chat-send", id: soil, text: "Where are we?", to: null });
   project = applyAgentAction(project, say(bed, "Looking."), "gemini:1");
   project = applyAgentAction(project, say(seeds, "The bed is ready."), "gemini:1");
   expect(project.chat.map(({ text }) => text)).toEqual(["Where are we?", "The bed is ready."]);
-  project = applyHumanAction(project, { kind: "chat-send", id: harvest, text: "Good", comments: [], to: null });
+  project = applyHumanAction(project, { kind: "chat-send", id: harvest, text: "Good", to: null });
   expect(applyAgentAction(project, say(bed, "Sowing next."), "gemini:1").chat).toHaveLength(4);
 });
 
@@ -318,20 +322,99 @@ test("sends each message to one connected agent and keeps agents' messages apart
   project = applyAgentAction(project, { kind: "agent-leave" }, "codex:2");
   const later = applyAgentAction(project, reply(harvest, null), "gemini:1");
   expect(later.chat.map(({ agentId }) => agentId)).toEqual(["gemini:1"]);
-  const send = { kind: "chat-send" as const, id: soil, text: "Hello", comments: [] };
+  const send = { kind: "chat-send" as const, id: soil, text: "Hello" };
   expect(() => applyHumanAction(project, { ...send, to: "codex:2" })).toThrow();
   project = applyHumanAction(project, { ...send, to: "gemini:1" });
   expect(project.chat.at(-1)?.to).toBe("gemini:1");
   expect(awaitsAnswer(project)).toBe(false);
 });
 
-test("sends comments on passages with or without a message", () => {
+test("only the selected recipient can acknowledge a pending chat, once per message", () => {
+  const first = "codex:1";
+  const second = "gemini:2";
+  let p = applyAgentAction(empty, join("Robin"), first);
+  p = applyAgentAction(p, join("Sam"), second);
+  const send = (id: string, to: string) => applyHumanAction(p, { kind: "chat-send", id, to, text: "Hi" });
+  p = send(soil, first);
+  expect(acknowledgeChat(p, second)).toBe(p);
+  p = projectSchema.parse(acknowledgeChat(p, first));
+  expect(pendingChat(p.chat).get(first)?.pickedUpAt).toBeTruthy();
+  expect(acknowledgeChat(p, first)).toBe(p);
+  p = send(bed, first);
+  p = send(seeds, second);
+  expect(pendingChat(p.chat).get(first)?.pickedUpAt).toBeUndefined();
+  expect(pendingChat(p.chat).size).toBe(2);
+  p = applyAgentAction(p, { kind: "chat-reply", messageId: harvest, text: "Hello", question: null }, second);
+  expect([...pendingChat(p.chat).keys()]).toEqual([first]);
+  expect(acknowledgeChat(p, second)).toBe(p);
+  p = applyAgentAction(p, { kind: "agent-leave" }, first);
+  expect(acknowledgeChat(p, first)).toBe(p);
+});
+
+test("lets agents look up notes without attaching them to the next prompt or requesting a reply", () => {
+  const author = "codex:1";
+  const joined = applyAgentAction(empty, { ...join("Robin"), role: "Coordinator" }, author);
+  const reply = { kind: "chat-reply", messageId: bed, text: "Use 18 cm.", question: null } as const;
+  const original = applyAgentAction(joined, reply, author);
+  const note = {
+    kind: "note-add", id: soil, targetId: bed, text: "Is that enough?",
+    passage: { from: 4, to: 9, quote: "18 cm" },
+  } as const;
+  expect(() => applyHumanAction(empty, note)).toThrow("no longer available");
+  let project = projectSchema.parse(applyHumanAction(original, note));
+  expect(project.chat).toEqual(original.chat);
+  expect(pendingChat(project.chat).size).toBe(0);
+  expect(passageEvent(project, note)).toBeNull();
+  expect(agentProject(project, author).asides).toEqual([]);
+  expect(agentProject(project, author, true).asides[0]).toMatchObject({
+    passage: { ...note.passage, recipient: null },
+    messages: [{ text: note.text }],
+  });
+  const next = applyHumanAction(project, { kind: "chat-send", id: harvest, text: "Next topic", to: author });
+  expect(next.chat.at(-1)).toMatchObject({ text: "Next topic", comments: [], to: author });
+  expect(JSON.stringify(agentProject(next, author))).not.toContain(note.text);
+  expect(agentProject(next, author, true).asides).toEqual(project.asides);
+  const answer = { kind: "aside-answer", asideId: soil, messageId: seeds, text: "Yes." } as const;
+  expect(() => applyAgentAction(project, answer, author)).toThrow("unavailable");
+  const ask = { kind: "aside-ask", id: soil, recipient: author } as const;
+  expect(() => applyHumanAction(project, { ...ask, recipient: "codex:2" })).toThrow();
+  project = applyHumanAction(project, ask);
+  expect(passageEvent(project, ask)).toEqual({ change: "note-add", to: author });
+  expect(agentProject(project).asides).toEqual([]);
+  expect(agentProject(project, "codex:2").asides).toEqual([]);
+  expect(agentProject(project, author).asides[0].passage?.quote).toBe("18 cm");
+  expect(() => applyAgentAction(project, answer, "codex:2")).toThrow("unavailable");
+  project = applyAgentAction(project, answer, author);
+  expect(project.chat).toEqual(original.chat);
+  expect(project.asides[0].messages.map(m => m.text)).toEqual(["Is that enough?", "Yes."]);
+  expect(agentProject(project, author).asides).toEqual([]);
+  expect(agentProject(project, author, true).asides).toEqual(project.asides);
+  expect(agentProject(project, "codex:2", true).asides).toEqual([]);
+  project = applyAgentAction(project, { ...reply, messageId: harvest, text: "Updated." }, author);
+  expect(project.chat[0]).toEqual(original.chat[0]);
+  project = applyHumanAction(project, { kind: "chat-clear", id: seeds, agentId: author });
+  project = applyAgentAction(project, { kind: "chat-reset-result", requestId: seeds, started: true }, author);
+  expect(project.earlierChat?.[0]).toEqual(original.chat[0]);
+  expect(project.asides[0].messages).toHaveLength(2);
+  expect(agentProject(project, author).asides).toEqual([]);
+  expect(agentProject(project, author, true).asides).toEqual(project.asides);
+  const followup = { kind: "aside-reply", id: soil, text: "Why?" } as const;
+  project = applyHumanAction(project, followup);
+  expect(passageEvent(project, followup)).toEqual({ change: "aside-reply", to: author });
+  expect(agentProject(project, author).asides[0].messages).toHaveLength(3);
+  expect(project.chat).toEqual([]);
+  project = applyHumanAction(project, { kind: "aside-resolve", id: soil });
+  expect(agentProject(project, author).asides).toEqual([]);
+});
+
+test("retains historical comments but rejects empty new chat messages", () => {
   const comment = { messageId: bed, quote: "18 cm", text: "Is that enough?" };
-  const send = { kind: "chat-send" as const, id: soil, text: "", comments: [], to: null };
+  const send = { kind: "chat-send" as const, id: soil, text: "", to: null };
   expect(() => applyHumanAction(empty, send)).toThrow("Write a message");
-  const project = applyHumanAction(empty, { ...send, comments: [comment] });
+  const project = projectSchema.parse({ chat: [
+    { ...send, author: "human", comments: [comment], createdAt: new Date().toISOString() },
+  ] });
   expect(project.chat[0].comments).toEqual([comment]);
-  expect(projectSchema.parse(project)).toEqual(project);
 });
 
 test("lets agents link only to tasks and topics that exist", () => {
@@ -401,4 +484,229 @@ test("lets agents drop a topic nobody relies on", () => {
   expect(() => applyAgentAction(linked, remove, "tutor")).toThrow("A task depends");
   const noted = applyHumanAction(garden(), { kind: "note-add", id: crypto.randomUUID(), targetId: soil, text: "It drains." });
   expect(() => applyAgentAction(noted, remove, "tutor")).toThrow("The human has written");
+});
+
+const plannerId = "gemini:planner";
+const plan = (project: Project, changes: Extract<AgentProjectAction, { kind: "project-organize" }>["changes"]) =>
+  applyAgentAction(project, { kind: "project-organize", revision: project.structureRevision, changes }, plannerId);
+const undo = (project: Project) =>
+  applyHumanAction(project, { kind: "project-undo", revision: project.structureRevision });
+const siblings = (project: Project, parentId: string | null) =>
+  project.tasks.filter((task) => task.parentId === parentId).map(({ id }) => id);
+
+test("defaults old plans to editable roots and protects legacy wording", () => {
+  const legacy = projectSchema.parse({
+    tasks: [{ id: bed, title: "Dig", brief: "By hand", doneWhen: "Level" }],
+  });
+  expect(legacy).toMatchObject({ structureRevision: 0, structureUndo: [], tasks: [{ parentId: null, locked: false }] });
+  const joined = applyAgentAction(legacy, join("Planner"), plannerId);
+  expect(() => plan(joined, [{ id: bed, parentId: null, title: "Dig deeper" }])).toThrow("title");
+  for (const extra of [{ brief: "New" }, { doneWhen: "New" }, { remove: true }])
+    expect(agentProjectActionSchema.safeParse({
+      kind: "project-organize", revision: 0, changes: [{ id: bed, parentId: null, ...extra }],
+    }).success).toBe(false);
+});
+
+test("requires membership and a current revision, and respects a human lock", () => {
+  const original = garden();
+  const action = {
+    kind: "project-organize", revision: original.structureRevision, changes: [{ id: seeds, parentId: bed }],
+  } as const;
+  const organize = (project: Project) =>
+    applyAgentAction(project, { ...action, changes: [...action.changes] }, plannerId);
+  expect(() => organize(original)).toThrow("Join");
+  const joined = applyAgentAction(original, join("Planner"), plannerId);
+  const frozen = applyHumanAction(joined, { kind: "task-lock", id: bed, locked: true });
+  expect(() => plan(frozen, [...action.changes])).toThrow("locked");
+  const moved = applyHumanAction(frozen, { kind: "task-update", id: seeds, patch: { parentId: bed } });
+  expect(siblings(moved, bed)).toEqual([seeds]);
+  expect(undo(moved).tasks).toEqual(frozen.tasks);
+  const thawed = applyHumanAction(frozen, { kind: "task-lock", id: bed, locked: false });
+  expect(() => organize(thawed)).toThrow("revision");
+  const planned = organize(joined);
+  expect(() => organize(planned)).toThrow("revision");
+  expect(() => applyHumanAction(planned, { kind: "project-undo", revision: action.revision })).toThrow("revision");
+  expect(() => organize(undo(planned))).toThrow("revision");
+});
+
+test("organizes new and existing tasks atomically with forward references and one persisted undo", () => {
+  const project = applyAgentAction(garden(), join("Planner"), plannerId);
+  const parent = crypto.randomUUID();
+  const child = crypto.randomUUID();
+  const changed = plan(project, [
+    { id: bed, parentId: parent, beforeId: child, blockedBy: [seeds] },
+    { id: child, title: "Water", parentId: parent, beforeId: seeds },
+    { id: seeds, parentId: parent, blockedBy: [] },
+    { id: parent, title: "Spring", parentId: null, beforeId: harvest },
+  ]);
+  expect(siblings(changed, parent)).toEqual([bed, child, seeds]);
+  expect(siblings(changed, null)).toEqual([parent, harvest]);
+  expect(changed.tasks.find(({ id }) => id === bed)?.blockedBy).toEqual([seeds]);
+  expect(changed.structureRevision).toBe(project.structureRevision + 1);
+  expect(changed.structureUndo).toHaveLength(project.structureUndo.length + 1);
+  expect(changed.structureUndo.at(-1)?.summary).toMatch(/^Planner .*4 items$/);
+  const restored = undo(projectSchema.parse(JSON.parse(JSON.stringify(changed))));
+  expect(restored.tasks).toEqual(project.tasks);
+  expect(restored.structureUndo).toEqual(project.structureUndo);
+});
+
+test("rejects duplicate, missing, cyclic or inconsistent changes without partial writes", () => {
+  const project = applyAgentAction(garden(), join("Planner"), plannerId);
+  const snapshot = structuredClone(project);
+  const fresh = { id: crypto.randomUUID(), title: "Water", parentId: null };
+  const root = { id: bed, parentId: null };
+  const unknown = crypto.randomUUID();
+  for (const changes of [
+    [root, root],
+    [{ id: unknown, parentId: null }],
+    [{ ...root, parentId: unknown }],
+    [{ ...root, beforeId: unknown }],
+    [{ ...root, blockedBy: [unknown] }],
+    [{ ...root, blockedBy: [fresh.id, fresh.id] }],
+    [{ ...root, blockedBy: [harvest] }],
+    [{ ...root, parentId: seeds }, { id: seeds, parentId: bed }],
+    [{ ...root, beforeId: seeds }, { id: seeds, parentId: null, beforeId: bed }],
+    [{ ...root, beforeId: seeds }, { id: seeds, parentId: fresh.id }],
+    [{ ...root, beforeId: bed }],
+    [{ ...root, id: "bad-id", title: "Invalid" }],
+  ]) expect(() => plan(project, [fresh, ...changes])).toThrow();
+  expect(project).toEqual(snapshot);
+});
+
+test("keeps work, notes and human edits at the root while removing unused additions", () => {
+  const project = applyAgentAction(empty, join("Planner"), plannerId);
+  let planned = plan(project, [
+    { id: bed, title: "Spring", parentId: null },
+    { id: seeds, title: "Sow", parentId: bed },
+    { id: soil, title: "Prepare", parentId: bed, blockedBy: [bed] },
+    { id: harvest, title: "Pick", parentId: bed },
+  ]);
+  planned = applyHumanAction(planned, { kind: "task-update", id: soil, patch: { title: "Prepare by hand" } });
+  planned = applyHumanAction(planned, { kind: "note-add", id: crypto.randomUUID(), targetId: harvest, text: "In July" });
+  const finished = work(planned, seeds, []);
+  const restored = undo(finished);
+  expect(siblings(restored, null)).toEqual([seeds, soil, harvest]);
+  expect(restored.tasks[0]).toEqual({ ...finished.tasks.find(({ id }) => id === seeds), parentId: null });
+  expect(restored.tasks[1]).toMatchObject({ title: "Prepare by hand", blockedBy: [] });
+  expect(restored.asides).toEqual(finished.asides);
+  expect(() => undo(restored)).toThrow();
+});
+
+test("keeps long change descriptions readable and marks truncated summaries", () => {
+  const add = (title: string) => projectSchema.parse(applyHumanAction(garden(), {
+    kind: "task-add", id: crypto.randomUUID(), title,
+  })).structureUndo.at(-1)!.summary;
+  const title = "Prepare the soil and check drainage. ".repeat(5).trim();
+  expect(add(title)).toContain(title);
+  expect(add(title.repeat(5))).toMatch(/…$/);
+});
+
+test("undoes human creates and sibling moves while preserving later edits to existing tasks", () => {
+  const project = garden();
+  const addition = applyHumanAction(project, { kind: "task-add", id: crypto.randomUUID(), parentId: bed, title: "Dig\ndeep" });
+  expect(addition.structureUndo.at(-1)?.summary).not.toContain("\n");
+  expect(undo(addition).tasks).toEqual(project.tasks);
+  expect(() => applyHumanAction(project, { kind: "task-add", id: bed, title: "Duplicate" })).toThrow();
+  const moved = applyHumanAction(project, { kind: "task-update", id: harvest, patch: { beforeId: seeds } });
+  expect(siblings(moved, null)).toEqual([bed, harvest, seeds]);
+  const last = applyHumanAction(moved, { kind: "task-update", id: harvest, patch: { beforeId: null } });
+  expect(siblings(last, null)).toEqual([bed, seeds, harvest]);
+  const edited = applyHumanAction(last, { kind: "task-update", id: harvest, patch: { brief: "Pick ripe fruit" } });
+  expect(undo(undo(edited)).tasks).toEqual(project.tasks.map((task) =>
+    task.id === harvest ? { ...task, brief: "Pick ripe fruit" } : task));
+});
+
+test("deleting a parent promotes children in place and prevents undo from restoring references", () => {
+  const project = applyAgentAction(garden(), join("Planner"), plannerId);
+  const extra = crypto.randomUUID();
+  const nested = plan(project, [
+    { id: seeds, parentId: bed },
+    { id: harvest, parentId: seeds },
+    { id: extra, title: "Winter", parentId: bed },
+  ]);
+  const removed = applyHumanAction(nested, { kind: "task-remove", id: seeds });
+  expect(siblings(removed, bed)).toEqual([harvest, extra]);
+  expect(removed.tasks.find(({ id }) => id === harvest)?.blockedBy).toEqual([]);
+  expect(() => undo(removed)).toThrow();
+});
+
+test("undoing older moves preserves root tasks retained by later links or work", () => {
+  const project = applyAgentAction(garden(), join("Planner"), plannerId);
+  const moved = plan(project, [{ id: harvest, parentId: bed }]);
+  const child = crypto.randomUUID();
+  const added = plan(moved, [{ id: child, title: "Water", parentId: harvest }]);
+  const linked = applyAgentAction(added, {
+    kind: "todo-set", todoId: crypto.randomUUID(), text: "Water today", link: `inknb://task/${child}`,
+  }, plannerId);
+  const completed = work(linked, bed, []);
+  const restored = undo(undo(completed));
+  expect(siblings(restored, null)).toEqual([bed, seeds, harvest, child]);
+  expect(restored.tasks[0]).toEqual(completed.tasks.find(({ id }) => id === bed));
+  expect(restored.todos).toEqual(linked.todos);
+});
+
+test("a lock protects only this item, its blockers and direct children", () => {
+  const joined = applyAgentAction(empty, join("Planner"), plannerId);
+  const original = plan(joined, [
+    { id: bed, title: "Garden", parentId: null },
+    { id: seeds, title: "Plant", parentId: bed },
+    { id: soil, title: "Water", parentId: bed },
+    { id: harvest, title: "Party", parentId: null },
+  ]);
+  const locked = projectSchema.parse(applyHumanAction(original, { kind: "task-lock", id: bed, locked: true }));
+  const extra = { id: crypto.randomUUID(), title: "Pick dates", parentId: harvest };
+  for (const change of [
+    { id: bed, parentId: harvest },
+    { id: bed, parentId: null, beforeId: null },
+    { id: bed, parentId: null, blockedBy: [harvest] },
+    { id: seeds, parentId: null },
+    { id: soil, parentId: bed, beforeId: seeds },
+    { id: crypto.randomUUID(), title: "Weed", parentId: bed },
+  ]) expect(() => plan(locked, [extra, change])).toThrow("locked");
+  expect(locked.tasks).toHaveLength(4);
+  const deeper = { id: crypto.randomUUID(), title: "Sort seeds", parentId: seeds };
+  const organized = plan(locked, [extra, deeper, { id: soil, parentId: bed, blockedBy: [seeds] }]);
+  expect(siblings(organized, harvest)).toEqual([extra.id]);
+  expect(siblings(organized, seeds)).toEqual([deeper.id]);
+  expect(work(organized, bed, []).tasks.find(task => task.id === bed)).toMatchObject({ locked: true, status: "done" });
+  expect(undo(locked).tasks.map(task => task.id)).toEqual([bed]);
+  const unlocked = applyHumanAction(locked, { kind: "task-lock", id: bed, locked: false });
+  expect(siblings(plan(unlocked, [{ id: bed, parentId: harvest }]), harvest)).toEqual([bed]);
+});
+
+test("a fresh chat keeps project work, lessons, earlier chat and messages sent during reset", () => {
+  const agent = "codex:1";
+  const start = applyAgentAction(garden(), { ...join("Sam"), role: "Coordinator" }, agent);
+  const original = applyAgentAction(start, { kind: "chat-reply", messageId: soil, text: "Old", question: "Ready?" }, agent);
+  original.lesson.push({ id: bed, author: "agent", agentId: agent, topicId: seeds, text: "Why?", createdAt: "now" });
+  const clear = { kind: "chat-clear", id: harvest, agentId: agent } as const;
+  const ack = { kind: "chat-reset-result", requestId: harvest, started: true } as const;
+  const pending = applyHumanAction(original, clear);
+  expect(pending.chat).toEqual(original.chat);
+  expect(() => applyAgentAction(pending, ack, "codex:2")).toThrow();
+  expect(() => applyAgentAction(pending, { ...ack, requestId: soil }, agent)).toThrow();
+  const failed = applyAgentAction(pending, { ...ack, started: false }, agent);
+  expect(failed.chat).toEqual(original.chat);
+  expect(failed.earlierChat).toBeUndefined();
+  const next = applyHumanAction(pending, { kind: "chat-send", id: seeds, to: agent, text: "Next" });
+  const fresh = projectSchema.parse(applyAgentAction(next, ack, agent));
+  expect(fresh.tasks).toEqual(original.tasks);
+  expect(fresh.lesson).toEqual(original.lesson);
+  expect(fresh.chat.map(message => message.text)).toEqual(["Next"]);
+  expect(fresh.earlierChat).toEqual(original.chat);
+  expect(awaitsAnswer(fresh)).toBe(false);
+  expect(applyAgentAction(fresh, ack, agent)).toBe(fresh);
+  const again = applyHumanAction(fresh, { ...clear, id: soil });
+  const restarted = applyAgentAction(again, { ...ack, requestId: soil }, agent);
+  expect(restarted.earlierChat?.map(message => message.text)).toEqual(["Old", "Next"]);
+  expect(restarted.chat).toEqual([]);
+});
+
+test("only a coordinator can be reset and internal review links stay out of new replies", () => {
+  const agent = "codex:1";
+  const p = applyAgentAction(empty, join("Sam"), agent);
+  expect(() => applyHumanAction(p, { kind: "chat-clear", agentId: agent, id: bed })).toThrow();
+  expect(() => applyAgentAction(p, {
+    kind: "chat-reply", messageId: soil, text: "Open [settings](inknb://boundary)", question: null,
+  }, agent)).toThrow("internal");
 });

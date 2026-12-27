@@ -32,7 +32,7 @@ export default function ProjectPage() {
         {page === "chat" ? (
           <ProjectChat key={spaceId} spaceId={spaceId} project={project} />
         ) : page === "tasks" ? (
-          <ProjectTasks project={project} taskId={itemId} />
+          <ProjectTasks key={spaceId} project={project} taskId={itemId} />
         ) : (
           <ProjectUnderstanding key={spaceId} project={project} topicId={itemId} />
         )}
@@ -46,8 +46,8 @@ export function ProjectLinks({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav aria-label="Project">
       {([
-        { page: "chat", label: "Chat", icon: MessageCircle },
-        { page: "tasks", label: "Tasks", icon: ListChecks },
+        { page: "chat", label: "Chief of staff", icon: MessageCircle },
+        { page: "tasks", label: "Project", icon: ListChecks },
         { page: "understanding", label: "Understanding", icon: BookOpenCheck },
       ] as const).map(({ page, label, icon: Icon }) => {
         const selected = open && current === page;
@@ -55,7 +55,7 @@ export function ProjectLinks({ onNavigate }: { onNavigate?: () => void }) {
         const waiting = !project
           ? 0
           : page === "chat"
-            ? Number(awaitsAnswer(project)) + project.todos.filter(({ done }) => !done).length
+            ? Number(awaitsAnswer(project)) + project.todos.filter(({ done, link }) => !done && link !== "inknb://boundary").length
             : (page === "tasks"
                 ? project.tasks.filter(({ status }) => status === "review").length
                 : 0) +

@@ -11,8 +11,10 @@ import { DocumentLibrary } from "./workspace";
 import { parseAsideLink } from "./aside-reference";
 import type { AsideReference } from "./domain";
 import {
+  acknowledgeChat,
+  agentProject,
+  passageEvent,
   agentProjectActionSchema,
-  boundaryText,
   boundaryTitle,
   openBlockers,
   applyAgentAction,
@@ -326,6 +328,8 @@ class AppHost {
   ): Promise<void> {
     await this.persist();
     await invoke("host_changed");
+    const route = passageEvent(this.spaces.space(spaceId).project, action);
+    if (!route) return;
     await invoke("publish_events", {
       events: [
         {
@@ -338,7 +342,9 @@ class AppHost {
             spaceId,
             actor,
             change: action.kind,
+            ...route,
             ...(action.kind === "chat-send" ? { to: action.to } : {}),
+            ...(action.kind === "chat-clear" ? { requestId: action.id, to: action.agentId } : {}),
           },
         },
       ],
@@ -573,28 +579,6 @@ class AppHost {
       await this.projectChanged(window.spaceId, "human", request.action);
       return null;
     }
-    if (request.kind === "boundary") {
-      const existing = this.boundary(window.spaceId);
-      if (existing) return { documentId: existing.documentId };
-      const session = await this.documents.newDocument("markdown", boundaryText);
-      const documentId = session.getSnapshot().metadata.documentId;
-      this.documents.rename(documentId, boundaryTitle);
-      await session.transact(async () => {
-        session.changed({
-          ...session.getWorkingSnapshot().metadata,
-          agentAccess: "read",
-        });
-        return null;
-      });
-      const space = this.spaces.space(window.spaceId);
-      this.spaces.update(space.id, {
-        ...space,
-        documentIds: [...space.documentIds, documentId],
-      });
-      await this.persist();
-      await invoke("host_changed");
-      return { documentId };
-    }
     if (request.kind === "pomodoro") {
       this.spaces.setPomodoro(request.running);
       await this.persist();
@@ -615,7 +599,7 @@ class AppHost {
           : this.spaces.update(request.spaceId, request);
       await this.persist();
       await invoke("host_changed");
-      return space;
+      return { ...space, project: agentProject(space.project) };
     }
     if (request.kind === "open-space") {
       const opened = this.spaces.open(request.spaceId, request.newWindow);
@@ -953,11 +937,15 @@ class AppHost {
         return metadata.requests.filter((request) => request.state !== "answered" && request.binding && `${request.binding.provider}:${request.binding.sessionId}` === agentId).map((request) => ({ ...request, documentId: metadata.documentId, thread: metadata.threads.find((thread) => thread.id === request.threadId), preview: metadata.preview ?? undefined, annotation: metadata.annotations.find(annotation => request.trigger.kind === "annotation" && annotation.id === request.trigger.annotationId), permission: session.agentAccess, hookConsumers: consumersForRequest(consumers, request.id) }));
       });
     }
-    if (method === "spaces_read")
+    if (method === "spaces_read") {
+      const state = this.spaces.getSnapshot();
       return {
-        spaces: this.spaces.getSnapshot(),
+        spaces: { ...state, spaces: state.spaces.map(space => ({
+          ...space, project: agentProject(space.project, agentId),
+        })) },
         documents: this.documents.getSnapshot().documents.filter(entry => !entry.trash),
       };
+    }
     if (["resources_read", "resource_attach", "resource_remove"].includes(method)) {
       const parsed = z.object({ documentId: z.string().uuid() }).passthrough().parse(source);
       const { documentId, ...parameters } = parsed;
@@ -965,7 +953,15 @@ class AppHost {
     }
     if (method.startsWith("project_")) {
       const spaceId = z.string().uuid().parse(requestedSpace);
-      if (method !== "project_read") {
+      if (method === "project_read" && agentId) {
+        const project = this.spaces.space(spaceId).project;
+        const updated = acknowledgeChat(project, agentId);
+        if (updated !== project) {
+          this.spaces.editProject(spaceId, () => updated);
+          await this.persist();
+          await invoke("host_changed");
+        }
+      } else if (method !== "project_read") {
         const action = agentProjectActionSchema.parse({
           ...source,
           kind: {
@@ -974,11 +970,13 @@ class AppHost {
             project_lesson_ask: "lesson-ask",
             project_aside_add: "aside-add",
             project_aside_reply: "aside-answer",
+            project_organize: "project-organize",
             project_task_start: "task-start",
             project_task_steps: "task-steps",
             project_task_finish: "task-finish",
             project_task_check: "task-check",
             project_chat_reply: "chat-reply",
+            project_chat_reset_result: "chat-reset-result",
             project_aside_close: "aside-close",
             project_todo_set: "todo-set",
             project_todo_remove: "todo-remove",
@@ -997,7 +995,8 @@ class AppHost {
         spaceId,
         title: space.title,
         boundary: this.boundary(spaceId),
-        ...space.project,
+        ...agentProject(space.project, agentId, method === "project_read" && source.includePassageNotes === true),
+        structureUndo: space.project.structureUndo.map(({ summary }) => summary),
         tasks: space.project.tasks.map((task) => ({
           ...task,
           ready:

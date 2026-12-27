@@ -22,10 +22,14 @@
   flex: none;
 }
 .agent-trigger > span {
-  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ink);
 }
 .agent-trigger > small {
+  flex-shrink: 2;
   overflow: hidden;
   font-size: inherit;
   text-overflow: ellipsis;

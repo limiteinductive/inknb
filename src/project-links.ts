@@ -5,7 +5,7 @@ const itemLink = /^inknb:\/\/(task|topic|document)\/([\da-f-]{36})$/i;
 
 export async function openItem(link: string, project: Project): Promise<boolean> {
   if (link === "inknb://boundary") {
-    await workspace.openBoundary();
+    workspace.showProject("chat");
     return true;
   }
   const match = link.match(itemLink);

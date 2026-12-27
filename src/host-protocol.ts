@@ -41,7 +41,6 @@ export const hostRequestSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("spaces") }),
   z.object({ kind: z.literal("project"), action: humanProjectActionSchema }),
-  z.object({ kind: z.literal("boundary") }),
   z.object({ kind: z.literal("pomodoro"), running: z.boolean() }),
   z.object({ kind: z.literal("search"), query: z.string() }),
   z.object({ kind: z.literal("decision-answer"), documentId: z.string().uuid(), decisionId: z.string().uuid(), option: z.number().int().nonnegative().nullable(), text: z.string() }),

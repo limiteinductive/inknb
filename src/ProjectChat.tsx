@@ -1,25 +1,24 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "react-aria-components";
-import { BookOpenCheck, ListChecks } from "lucide-react";
-import { awaitsHuman } from "./project";
+import { BookOpenCheck, ChevronDown, ListChecks } from "lucide-react";
+import { awaitsHuman, pendingChat } from "./project";
 import type { Project } from "./project";
+import { clearCommands } from "./composer-command";
 import { MessageComposer } from "./MessageComposer";
 import { act, perform } from "./ProjectAside";
 import { CommentList, CommentableText } from "./ChatComments";
-import type { CommentDraft } from "./ChatComments";
 import { AgentPicker, ProviderMark, agentTitle } from "./ProjectAgents";
-import { formatMoment } from "./dates";
+import { formatAge, formatMoment } from "./dates";
 import { openItem } from "./project-links";
 import { renderMarkdown } from "./markdown";
 import "./agent-response.css";
 import { workspace } from "./window-workspace";
+import { ProjectUndo } from "./ProjectUndo";
 import "./project-chat.css";
 
 const recentMessages = 30;
 const firstItems = 6;
-const noDrafts: CommentDraft[] = [];
-const savedDrafts = new Map<string, CommentDraft[]>();
 
 function waitingItems(project: Project) {
   const { tasks, topics, asides } = project;
@@ -104,28 +103,66 @@ function AgentText({ text, project }: { text: string; project: Project }) {
   );
 }
 
-export default function ProjectChat({ project, spaceId }: { project: Project; spaceId: string }) {
-  const [drafts, setDrafts] = useState(savedDrafts.get(spaceId) ?? noDrafts);
-  const saveDrafts = (next: CommentDraft[]) => {
-    savedDrafts.set(spaceId, next);
-    setDrafts(next);
-  };
-  const draftsByMessage = useMemo(
-    () => new Map(project.chat.map(({ id }) => [id, drafts.filter((draft) => draft.messageId === id)])),
-    [drafts, project.chat],
+function MessageStatus({ message, agents }: { message: Project["chat"][number] } & Pick<Project, "agents">) {
+  const [now, setNow] = useState(Date.now);
+  const agent = agents.find(({ id }) => id === message.to);
+  const hasAgent = Boolean(agent);
+  const since = message.pickedUpAt ?? message.createdAt;
+  const seconds = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
+  const interval = seconds < 60 ? 1000 : 30_000;
+  useEffect(() => {
+    if (!hasAgent) return;
+    const timer = window.setInterval(() => setNow(Date.now()), interval);
+    return () => window.clearInterval(timer);
+  }, [interval, hasAgent]);
+  let label = agents.length ? "Waiting for a reply" : "Saved here. No agent has joined yet.";
+  if (message.to && !agent) label = "Saved here. The recipient has left the workspace.";
+  if (agent) {
+    label = message.pickedUpAt
+      ? `${agent.name} picked up your message`
+      : `Waiting for ${agent.name} to pick up your message`;
+  }
+  return (
+    <small className="chat-status">
+      <span role="status">{label}</span>
+      {agent && <time dateTime={since} title={formatMoment(since)} aria-hidden="true">
+        {seconds < 60 ? `${seconds}s` : formatAge(since)}{message.pickedUpAt && seconds < 604800 ? " ago" : ""}
+      </time>}
+    </small>
   );
+}
+
+export default function ProjectChat({ project, spaceId }: { project: Project; spaceId: string }) {
   const [allMessages, setAllMessages] = useState(false);
+  const [history, setHistory] = useState(false);
+  const reset = project.chatReset;
+  const coordinator = project.agents.find(agent => agent.role.toLowerCase() === "coordinator");
+  const [chosen, setChosen] = useState<string | null>(null);
+  const resetChat = async () => {
+    if (!coordinator) return;
+    await perform({ kind: "chat-clear", id: crypto.randomUUID(), agentId: coordinator.id });
+    setChosen(coordinator.id);
+    setHistory(false);
+    setAllMessages(false);
+  };
   const [allItems, setAllItems] = useState(false);
   const end = useRef<HTMLDivElement>(null);
-  const messages = allMessages ? project.chat : project.chat.slice(-recentMessages);
+  const earlier = project.earlierChat ?? [];
+  const sourceIds = new Set([...earlier, ...project.chat].filter(m => m.author === "agent").map(m => m.id));
+  const legacy = [...earlier, ...project.chat].flatMap(m => m.comments);
+  const visible = history ? [...earlier, ...project.chat]
+    : allMessages ? project.chat : project.chat.slice(-recentMessages);
+  const messages = visible.filter(m => m.author === "agent" || m.text || m.comments.some(c => !sourceIds.has(c.messageId)));
   const waiting = waitingItems(project);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const { agents, chat, todos } = project;
+  const { agents, chat } = project;
+  const pending = pendingChat(chat);
+  const todos = project.todos.filter(todo => todo.link !== "inknb://boundary");
+  const openTodos = todos.filter(todo => !todo.done).length;
   const lastSent = chat.filter(({ author }) => author === "human").at(-1)?.to;
   const recipient =
     agents.find(({ id }) => id === chosen) ??
     agents.find(({ id }) => id === lastSent) ??
-    agents.at(0);
+    coordinator ?? agents.at(0);
   const heading = (index: number) => {
     const { author, agentId, to } = messages[index];
     if (author === "agent")
@@ -136,97 +173,144 @@ export default function ProjectChat({ project, spaceId }: { project: Project; sp
       .at(-1);
     return agents.length > 1 && to && previous && previous.to !== to ? `To ${agentTitle(to, agents)}` : null;
   };
-  const last = project.chat.at(-1)?.id;
-  useLayoutEffect(() => {
+  const latest = chat.at(-1);
+  const follow = useRef(true);
+  const showLatest = () => {
     const page = end.current?.closest(".project-page");
     if (page) page.scrollTop = page.scrollHeight;
-  }, [last]);
+  };
+  useLayoutEffect(() => {
+    const composer = end.current;
+    const page = composer?.closest(".project-page");
+    if (!composer || !page) return;
+    const track = () => {
+      follow.current = page.scrollHeight - page.scrollTop - page.clientHeight <= 8;
+    };
+    const observer = new ResizeObserver(() => {
+      if (follow.current) showLatest();
+    });
+    observer.observe(page);
+    observer.observe(composer);
+    page.addEventListener("scroll", track);
+    return () => {
+      observer.disconnect();
+      page.removeEventListener("scroll", track);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (follow.current || latest?.author === "human") showLatest();
+  }, [latest?.id, reset?.status]);
   return (
-    <div className="chat" data-empty={chat.length === 0 || undefined}>
-      <h1 id="project-heading">Chat</h1>
-      {waiting.length + todos.length > 0 && (
-        <section className="chat-waiting" aria-labelledby="chat-waiting">
-          <h2 id="chat-waiting">Waiting on you</h2>
-          <ul>
-            {todos.map((todo) => (
-              <Todo key={todo.id} todo={todo} project={project} />
-            ))}
-            {(allItems ? waiting : waiting.slice(0, firstItems)).map((item) => (
-              <li key={item.id}>
-                <Button className="chat-waiting-item" onPress={item.open}>
-                  <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />
-                  <span>{item.title}</span>
-                  <small>{item.reason}</small>
-                </Button>
-              </li>
-            ))}
-          </ul>
-          {waiting.length > firstItems && !allItems && (
-            <Button className="text-button" onPress={() => setAllItems(true)}>
-              Show all {waiting.length}
-            </Button>
-          )}
-        </section>
-      )}
+    <div className="chat" data-empty={messages.length === 0 || undefined}>
+      <h1 id="project-heading">Chief of staff</h1>
       <section className="chat-conversation" aria-label="Conversation">
-        {messages.length < project.chat.length && (
+        {earlier.length > 0 && (
+          <Button className="text-button" aria-expanded={history} onPress={() => setHistory(!history)}>
+            {history ? "Hide previous conversation" : "Show previous conversation"}
+          </Button>
+        )}
+        {visible.length < project.chat.length && (
           <Button className="text-button" onPress={() => setAllMessages(true)}>
             Show earlier messages
           </Button>
         )}
         <div role="log">
           {messages.map((message, index) => (
-            <article
-              key={message.id}
-              data-author={message.author}
-              title={
-                message.author === "human" ? formatMoment(message.createdAt) : undefined
-              }
-            >
-              {heading(index) && (
-                <small
-                  title={message.author === "agent" ? formatMoment(message.createdAt) : undefined}
-                >
-                  {message.agentId && <ProviderMark agentId={message.agentId} />}
-                  {heading(index)}
-                </small>
-              )}
-              {message.author === "agent" ? (
-                <CommentableText
-                  messageId={message.id}
-                  drafts={draftsByMessage.get(message.id) ?? noDrafts}
-                  onComment={(draft) => {
-                    saveDrafts([...drafts, draft]);
-                    if (agents.some(({ id }) => id === message.agentId))
-                      setChosen(message.agentId);
-                  }}
-                >
-                  <AgentText text={message.text} project={project} />
-                  {message.question && <p className="chat-question">
-                      {message.question.replace(numberedName, "$1\u00a0")}
-                    </p>}
-                </CommentableText>
-              ) : (
-                <div className="chat-message">
-                  {message.comments.length > 0 && <CommentList comments={message.comments} />}
-                  {message.text && <p>{message.text}</p>}
-                </div>
-              )}
-            </article>
+            <Fragment key={message.id}>
+              {history && message === project.chat[0] && <div className="session-break">New session</div>}
+              <article
+                data-author={message.author}
+                title={
+                  message.author === "human" ? formatMoment(message.createdAt) : undefined
+                }
+              >
+                {heading(index) && (
+                  <small
+                    title={message.author === "agent" ? formatMoment(message.createdAt) : undefined}
+                  >
+                    {message.agentId && <ProviderMark agentId={message.agentId} />}
+                    {heading(index)}
+                  </small>
+                )}
+                {message.author === "agent" ? (
+                  <CommentableText
+                    messageId={message.id}
+                    author={agents.find(agent => agent.id === message.agentId)}
+                    asides={project.asides.filter(aside => aside.passage && aside.targetId === message.id)}
+                    legacy={legacy.filter(comment => comment.messageId === message.id)}
+                  >
+                    <AgentText text={message.text} project={project} />
+                    {message.question && <p className="chat-question">
+                        {message.question.replace(numberedName, "$1\u00a0")}
+                      </p>}
+                  </CommentableText>
+                ) : (
+                  <div className="chat-message">
+                    {message.comments.length > 0 && <CommentList comments={message.comments.filter(c => !sourceIds.has(c.messageId))} />}
+                    {message.text && <p>{message.text}</p>}
+                  </div>
+                )}
+                {pending.get(message.to) === message && <MessageStatus message={message} agents={agents} />}
+              </article>
+            </Fragment>
           ))}
         </div>
-        {chat.length === 0 && <h2>Start a conversation</h2>}
+        {messages.length === 0 && !reset && <h2>Start a conversation</h2>}
+        {waiting.length + todos.length > 0 && (
+          <details
+            className="chat-waiting"
+            onToggle={(event) => {
+              if (event.currentTarget.open) showLatest();
+            }}
+          >
+            <summary>
+              {waiting.length ? "Waiting on you" : openTodos === 0 ? "Completed to-dos" :
+                openTodos === 1 ? "1 to-do" : `${openTodos} to-dos`}
+              <ChevronDown size={14} strokeWidth={1.6} aria-hidden="true" />
+            </summary>
+            <div>
+              <ul>
+                {todos.map((todo) => (
+                  <Todo key={todo.id} todo={todo} project={project} />
+                ))}
+                {(allItems ? waiting : waiting.slice(0, firstItems)).map((item) => (
+                  <li key={item.id}>
+                    <Button className="chat-waiting-item" onPress={item.open}>
+                      <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />
+                      <span>{item.title}</span>
+                      <small>{item.reason}</small>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              {waiting.length > firstItems && !allItems && (
+                <Button className="text-button" onPress={() => setAllItems(true)}>
+                  Show all {waiting.length}
+                </Button>
+              )}
+            </div>
+          </details>
+        )}
+        <ProjectUndo project={project} />
         <div className="chat-composer" ref={end}>
-          {drafts.length > 0 && (
-            <CommentList
-              comments={drafts}
-              onRemove={({ id }) => saveDrafts(drafts.filter((draft) => draft.id !== id))}
-            />
+          {reset && (reset.status !== "started" || !chat.length) && (
+            <p role="status" className="session-status">
+              {reset.status === "started" ? "New session" :
+                reset.status === "pending" ? "Waiting for the coordinator to start a fresh session…" :
+                "Couldn’t start a fresh session. Try /clear again."}
+            </p>
           )}
           <MessageComposer
             autoFocus
             draftKey={`chat:${spaceId}`}
-            ready={drafts.length > 0}
+            command={{
+              names: clearCommands,
+              description: coordinator
+                ? `Start a fresh session with ${coordinator.name}. Keep your project, lessons and chat history.`
+                : "No coordinator has joined this workspace",
+              disabled: !coordinator,
+              run: resetChat,
+            }}
             label="Write a message"
             action="Send"
             recipient={
@@ -239,9 +323,8 @@ export default function ProjectChat({ project, spaceId }: { project: Project; sp
                 kind: "chat-send",
                 id: crypto.randomUUID(),
                 text,
-                comments: drafts.map(({ messageId, quote, text }) => ({ messageId, quote, text })),
                 to: recipient?.id ?? null,
-              }).then(() => saveDrafts(noDrafts))
+              })
             }
           />
         </div>

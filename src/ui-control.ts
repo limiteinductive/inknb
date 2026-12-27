@@ -13,7 +13,7 @@ const targets = new Map<
 >();
 
 const agentControls = new Set([
-  "library.toggle", "library.resize", "library.content", "commands.open", "project.tasks", "project.understanding", "project.boundary",
+  "library.toggle", "library.resize", "library.content", "commands.open", "project.tasks", "project.understanding", "project.chat",
   "navigation.back", "navigation.forward",
   "activity.open", "activity.panel", "activity.back", "activity.open-document",
   "activity.close", "asides", "asides.toggle", "asides.reader", "asides.resize",

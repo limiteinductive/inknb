@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { organizeSchema } from "./project";
 import {
   agentProviderSchema,
   asideReferenceSchema,
@@ -561,7 +562,11 @@ export const toolSchemas = {
       title: z.string().min(1),
     })
     .strict(),
-  project_read: z.object({ spaceId: z.string().uuid() }).strict(),
+  project_read: z.object({
+    spaceId: z.string().uuid(),
+    includePassageNotes: z.boolean().optional(),
+  }).strict(),
+  project_organize: organizeSchema.omit({ kind: true }).extend({ spaceId: z.string().uuid() }).strict(),
   project_task_start: z
     .object({
       spaceId: z.string().uuid(),
@@ -599,6 +604,11 @@ export const toolSchemas = {
       note: z.string().min(1).max(320),
     })
     .strict(),
+  project_chat_reset_result: z.object({
+    spaceId: z.string().uuid(),
+    requestId: z.string().uuid(),
+    started: z.boolean(),
+  }).strict(),
   project_chat_reply: z
     .object({
       spaceId: z.string().uuid(),
@@ -777,23 +787,27 @@ export const toolDescriptions = {
   space_update:
     "Replace a Space title, membership, and home document. Preserves document text, asides, History, and saved window drafts.",
   project_read:
-    "Read a Space's workspace: the human's boundary, tasks, topics, asides, and the shared pomodoro. boundary is the human's BOUNDARY document, which says what they want to review and what agents handle alone. It is null until they write one. Only the human writes tasks. brief gives a task's context and doneWhen says what settles a task, with one result per line. ready means no unfinished task blocks it. A task in review still unblocks the tasks after it, so keep working while results wait for the human. sentBack holds the human's reason for returning a result. redoAfter names a returned task this one was built on. hours is the time the human plans to give a task, not time spent. due is their deadline. An aside of kind note is a message from the human to the agents, so answer it with project_aside_reply. history lists what happened to a task. todos is the human's to-do list, and done means they checked it off. agents lists the agents the human can write to on the Chat page. chat holds that conversation. to names the agent a message is for. Answer only the messages addressed to you. comments in a human message are remarks on passages of earlier messages: quote is the passage and text is the remark. text can then be empty. Address every comment. A task in checking waits for another agent's project_task_check. check holds the latest verdict, and an unpassed one says what to fix. Read this before planning work, and again after a project.changed event.",
+    "Read a Space's workspace. An identified recipient reading the workspace acknowledges their latest pending chat message. boundary contains optional internal review preferences. Never ask the human to create, edit or open it. Its absence does not block organization. When asked to organize the project, use project_organize to update the outline before replying. The Project overview nests tasks by parentId in array order. Only the human edits existing titles, briefs and doneWhen. The coordinator organizes tasks with project_organize. brief gives a task's context and doneWhen says what settles a task, with one result per line. ready means no unfinished task blocks it. A task in review still unblocks the tasks after it, so keep working while results wait for the human. sentBack holds the human's reason for returning a result. redoAfter names a returned task this one was built on. hours is the time the human plans to give a task, not time spent. due is their deadline. Answer task and topic notes with project_aside_reply. history lists what happened to a task. todos is the human's to-do list, and done means they checked it off. agents lists the agents the human can write to on the Chat page. chat holds that conversation. to names the agent a message is for. Answer only the messages addressed to you. Routine reads include passage questions awaiting your reply in asides. Set includePassageNotes to true to look up saved comments and earlier discussions separately. passage.quote is the selected text. A null passage.recipient means the human saved a note without asking for a reply. Answer only an open, unarchived request addressed to you that ends with a human message. Use project_aside_reply and keep it out of chat. A task in checking waits for another agent's project_task_check. check holds the latest verdict, and an unpassed one says what to fix. Read this before planning work, and again after a project.changed event.",
+  project_organize:
+    "As the joined coordinator, organize the Project in one undoable batch. Read project_read first. Pass structureRevision as revision. Each task has its own locked flag. Leave a locked item in place with its blockers and direct children in their current order. Progress, results, unrelated items and deeper work can continue. Give each change an id and parentId (null at the top level). For new items supply a fresh UUID and title, preserving the human’s exact words for goals. Omit title on existing items. A new or moved item goes last among its siblings unless beforeId names a sibling. Set beforeId to null to move an item to the end. Optional blockedBy replaces the dependency list. Parenting never implies a dependency. Re-read after conflicts or uncertain delivery. Never reverse the human’s Undo.",
   project_task_start:
-    "Take a ready task before working on it. topicIds decides who reviews the result, so follow the human's boundary: name the topics the result could change, or pass an empty list when it touches none. A choice the human made on the task takes precedence over yours. Fails when another agent holds the task. Set takeOver only when that agent has stopped. Requires a connected agent.",
+    "Take a ready task before working on it. topicIds decides who reviews the result, so follow the human's review preferences: name the topics the result could change, or pass an empty list when it touches none. A choice the human made on the task takes precedence over yours. Fails when another agent holds the task. Set takeOver only when that agent has stopped. Requires a connected agent.",
   project_task_steps:
     "Replace the steps under a task you started. Break the task down as you see fit and mark steps done as you go. The human sees how many are done.",
   project_task_finish:
     "Finish a task you started once its doneWhen is met. Check the work yourself first. result answers doneWhen in at most two plain sentences. evidence is the web address or absolute file path that shows it. A new result replaces the previous one. Another agent then checks it. After that, a task linked to topics goes to the human for review and a task linked to none closes. If delegated work turns out to change something in the human's topics, also leave an aside on that topic saying what changed and why.",
   project_task_check:
     "Check another agent's result in a task with status checking. Open the evidence and compare it with doneWhen, or with the title when doneWhen is null. Pass only what the evidence shows. note says in one sentence what you verified, or what is missing. A failed check returns the task to its agent. Agents cannot check their own results.",
+  project_chat_reset_result:
+    "Coordinator transport only. Confirm acceptance or failure of a matching human request for a fresh provider session. This never initiates a reset.",
   project_chat_reply:
-    "Write to the human on the Chat page. Requires project_agent_join. Write when the human addressed you. Only the coordinator, the agent the human chose to direct the others, also writes unprompted. The human should grasp it at a glance. text is Markdown of at most 400 characters, not counting link addresses. Lead with the answer, keep each paragraph or list item to at most 200 characters, and use a list for parallel items. Link anything in the workspace you mention, so the human can open it: [title](inknb://task/ID), [title](inknb://topic/ID), [title](inknb://document/ID), or [BOUNDARY](inknb://boundary). When you need an answer, put one short question in question, where it stands out below text, and keep it out of text. Otherwise question is null. Your message replaces your previous one when the human has not written since, so one unanswered message is the most they ever see. Use a new messageId for each message and reuse it for retries.",
+    "Write to the human on the Chat page. Requires project_agent_join. Write when the human addressed you. Keep internal configuration and BOUNDARY links out of replies. Only the coordinator, the agent the human chose to direct the others, also writes unprompted. The human should grasp it at a glance. text is Markdown of at most 400 characters, not counting link addresses. Lead with the answer, keep each paragraph or list item to at most 200 characters, and use a list for parallel items. Link anything in the workspace you mention, so the human can open it: [title](inknb://task/ID), [title](inknb://topic/ID), or [title](inknb://document/ID). When you need an answer, put one short question in question, where it stands out below text, and keep it out of text. Otherwise question is null. Your message replaces your previous one when the human has not written since, so one unanswered message is the most they ever see. Use a new messageId for each message and reuse it for retries.",
   project_agent_join:
     "Join a Space's workspace so the human can choose you on the Chat page. callerAgentId is provider:session, where session is the identity your host uses to wake you, such as a T3 Code thread id. Choose a short name and a role that says what you do. Join again to update them. Join only when the human should talk with you directly.",
   project_agent_leave:
     "Leave a workspace you joined, so the human no longer sees you as available. Do this when your work there ends.",
   project_todo_set:
-    "Put something only the human can do on their to-do list, beside the Chat. Requires project_agent_join. Only the coordinator keeps this list. text is one plain action of at most 120 characters that starts with a verb and makes sense without the conversation. link optionally opens the item it concerns: inknb://task/ID, inknb://topic/ID, inknb://document/ID, or inknb://boundary. Results to review and asides to answer already appear there, so do not repeat them. The human has at most five open to-dos. Reuse todoId to reword one.",
+    "Put something only the human can do on their to-do list, beside the Chat. Requires project_agent_join. Only the coordinator keeps this list. text is one plain action of at most 120 characters that starts with a verb and makes sense without the conversation. link optionally opens the item it concerns: inknb://task/ID, inknb://topic/ID, or inknb://document/ID. Results to review and asides to answer already appear there, so do not repeat them. The human has at most five open to-dos. Reuse todoId to reword one.",
   project_todo_remove:
     "Remove a to-do from the human's list once the workspace shows it is done, the human checked it off, or it no longer matters.",
   project_aside_close:
@@ -807,7 +821,7 @@ export const toolDescriptions = {
   project_aside_add:
     "Leave an aside beside a task or topic without changing it. Use problem to point out an issue, question to make the human think, or source to point to evidence. On a topic, use problem or source. Questions about topics belong in project_lesson_ask. Never supply replacement wording for the human's tasks or text to accept. targetId names a task or topic from project_read. Each item holds one open aside from agents at a time. Reuse asideId for retries.",
   project_aside_reply:
-    "Reply in a workspace aside after reading the human's message with project_read. Reuse messageId for retries. The agent that opened an aside can close it with project_aside_close.",
+    "Reply in a workspace aside after reading the human's message with project_read. For a passage question use the same callerAgentId as the author of the selected message. Reuse messageId for retries. The agent that opened an aside can close it with project_aside_close.",
   space_open:
     "Open or focus the saved window for a Space. Set newWindow to true for another independent window.",
   resources_read:

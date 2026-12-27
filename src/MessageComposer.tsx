@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Button } from "react-aria-components";
 import { ArrowUp } from "lucide-react";
 import { workspace } from "./window-workspace";
+import { matchCommand } from "./composer-command";
 import "./message-composer.css";
 
 const drafts = new Map<string, string>();
@@ -14,7 +15,7 @@ export function MessageComposer({
   autoFocus,
   detail,
   recipient,
-  ready = false,
+  command,
   onSend,
   onCancel,
 }: {
@@ -24,18 +25,22 @@ export function MessageComposer({
   autoFocus?: boolean;
   detail?: string;
   recipient?: ReactNode;
-  ready?: boolean;
+  command?: { names: readonly string[]; description: string; disabled?: boolean; run: () => Promise<unknown> };
   onSend: (text: string) => Promise<unknown>;
   onCancel?: () => void;
 }) {
   const [text, setText] = useState(drafts.get(draftKey) ?? "");
   const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [wrapped, setWrapped] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
-  const canSend = (Boolean(text.trim()) || ready) && !sending;
+  const suggestion = matchCommand(text, command?.names);
+  const selected = suggestion?.complete ? command : undefined;
+  const canSend = Boolean(text.trim()) && !sending && (!suggestion || !!selected && !selected.disabled);
   const write = (value: string) => {
     if (value) drafts.set(draftKey, value);
     else drafts.delete(draftKey);
+    setFailed(false);
     setText(value);
   };
 
@@ -53,19 +58,24 @@ export function MessageComposer({
 
   const send = () => {
     if (!canSend) return;
+    setFailed(false);
     setSending(true);
     if (!onCancel) field.current?.focus();
-    void onSend(text.trim())
+    void (selected ? selected.run() : onSend(text.trim()))
       .then(() => {
-        drafts.delete(draftKey);
+        if (drafts.get(draftKey) === text) drafts.delete(draftKey);
         setText((current) => (current === text ? "" : current));
       })
-      .catch((error) => workspace.fail(error))
+      .catch((error) => {
+        setFailed(true);
+        workspace.fail(error);
+      })
       .finally(() => setSending(false));
   };
   return (
     <div
       className="message-composer"
+      aria-busy={sending}
       data-wrapped={wrapped || Boolean(onCancel) || undefined}
       onMouseDown={(event) => {
         if (!(event.target instanceof Element) || event.target.closest("textarea, button")) return;
@@ -73,9 +83,19 @@ export function MessageComposer({
         field.current?.focus();
       }}
     >
+      {command && suggestion && (
+        <Button className="composer-command" isDisabled={command.disabled} onPress={() => {
+          write(suggestion.name);
+          field.current?.focus();
+        }}>
+          <strong>{suggestion.name}</strong>
+          <span>{command.description}</span>
+        </Button>
+      )}
       <span className="task-prose" data-value={text || label}>
         <textarea
           ref={field}
+          readOnly={sending}
           aria-label={label}
           placeholder={label}
           rows={1}
@@ -84,12 +104,22 @@ export function MessageComposer({
           onChange={(event) => write(event.target.value)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
+            if (command && suggestion && !selected && !command.disabled &&
+                !event.shiftKey && (event.key === "Tab" || event.key === "Enter")) {
+              event.preventDefault();
+              write(suggestion.name);
+              return;
+            }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               send();
             }
             if (event.key === "Escape") {
               event.stopPropagation();
+              if (suggestion) {
+                write("");
+                return;
+              }
               onCancel?.();
               event.currentTarget.blur();
             }
@@ -111,7 +141,7 @@ export function MessageComposer({
         ) : (
           <Button
             className="message-composer-send"
-            aria-label={action}
+            aria-label={sending ? "Sending" : selected ? selected.description : action}
             isDisabled={!canSend}
             onPress={send}
           >
@@ -119,6 +149,11 @@ export function MessageComposer({
           </Button>
         )}
       </div>
+      {failed && (
+        <small className="message-error" role="alert">
+          {text.trim().length > 4000 ? "Shorten your message to 4,000 characters." : "Send failed. Your draft is here. Try again."}
+        </small>
+      )}
     </div>
   );
 }

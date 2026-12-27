@@ -19,6 +19,8 @@ const taskEventSchema = z.object({
 });
 const taskFieldsSchema = z.object({
   id: identity,
+  parentId: identity.nullable().default(null),
+  locked: z.boolean().default(false),
   title: text,
   brief: brief.nullable().default(null),
   history: z.array(taskEventSchema).default([]),
@@ -56,7 +58,17 @@ export const projectTopicSchema = z.object({
   level: z.number().int().min(0).max(5).nullable().default(null),
   reason: text.nullable().default(null),
 });
+const passageSchema = z.object({
+  from: z.number().int().nonnegative(),
+  to: z.number().int().positive(),
+  quote: z.string().min(1).max(8000),
+}).refine(({ from, to }) => from < to);
+
 export const projectAsideSchema = z.object({
+  passage: passageSchema.safeExtend({
+    recipient: z.string().nullable(),
+    archived: z.boolean().optional(),
+  }).optional(),
   id: identity,
   targetId: identity,
   kind: z.enum(["problem", "question", "source", "note"]),
@@ -89,6 +101,7 @@ export const chatMessageSchema = z.object({
   comments: z.array(chatCommentSchema).default([]),
   question: text.nullable().default(null),
   to: z.string().nullable().default(null),
+  pickedUpAt: z.string().optional(),
   createdAt: z.string(),
 });
 const itemLink = z
@@ -110,9 +123,43 @@ const lessonMessageSchema = z.object({
   text,
   createdAt: z.string(),
 });
+const revision = z.number().int().nonnegative();
+const structureUndoLimit = 50;
+const structureUndoSchema = z.object({
+  summary: short,
+  created: z.array(z.object({ id: identity, title: text })),
+  previous: z.array(z.object({
+    id: identity,
+    index: z.number().int().nonnegative(),
+    parentId: identity.nullable(),
+    blockedBy: z.array(identity),
+  })),
+});
+const structureChangeSchema = z.strictObject({
+  id: identity,
+  parentId: identity.nullable(),
+  beforeId: identity.nullable().optional(),
+  title: text.optional(),
+  blockedBy: z.array(identity).optional(),
+});
+export const organizeSchema = z.object({
+  kind: z.literal("project-organize"),
+  revision,
+  changes: z.array(structureChangeSchema).min(1),
+});
 export const projectSchema = z.object({
+  structureRevision: revision.default(0),
+  structureUndo: z.array(structureUndoSchema).default([]),
   agents: z.array(projectAgentSchema).default([]),
   chat: z.array(chatMessageSchema).default([]),
+  earlierChat: z.array(chatMessageSchema).optional(),
+  chatReset: z.object({
+    id: identity,
+    agentId: projectAgentSchema.shape.id,
+    count: z.number().int().nonnegative(),
+    requestedAt: z.string(),
+    status: z.enum(["pending", "failed", "started"]),
+  }).optional(),
   tasks: z.array(projectTaskSchema).default([]),
   topics: z.array(projectTopicSchema).default([]),
   lesson: z.array(lessonMessageSchema).default([]),
@@ -122,16 +169,25 @@ export const projectSchema = z.object({
 export const pomodoroSchema = z.object({ endsAt: z.string() });
 export const pomodoroMinutes = 25;
 export const boundaryTitle = "BOUNDARY";
-export const boundaryText = "# Boundary\n\n## I review\n\n## Agents handle\n";
 
 export const humanProjectActionSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("task-add"), id: identity, title: text }),
+  z.object({ kind: z.literal("chat-clear"), id: identity, agentId: projectAgentSchema.shape.id }),
+  z.object({ kind: z.literal("task-lock"), id: identity, locked: z.boolean() }),
+  z.object({ kind: z.literal("project-undo"), revision }),
+  z.object({
+    kind: z.literal("task-add"),
+    id: identity,
+    title: text,
+    parentId: identity.nullable().optional(),
+  }),
   z.object({
     kind: z.literal("task-update"),
     id: identity,
     patch: z
       .object({
         title: text,
+        parentId: identity.nullable(),
+        beforeId: identity.nullable(),
         brief: brief.nullable(),
         doneWhen: text.nullable(),
         milestone: text.nullable(),
@@ -146,8 +202,7 @@ export const humanProjectActionSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("chat-send"),
     id: identity,
-    text: z.string().trim().max(4000),
-    comments: z.array(chatCommentSchema).max(50).default([]),
+    text,
     to: z.string().nullable(),
   }),
   z.object({ kind: z.literal("lesson-answer"), id: identity, topicId: identity, text }),
@@ -158,14 +213,18 @@ export const humanProjectActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("task-remove"), id: identity }),
   z.object({
     kind: z.literal("note-add"),
+    passage: passageSchema.optional(),
     id: identity,
     targetId: identity,
     text,
   }),
+  z.object({ kind: z.literal("aside-ask"), id: identity, recipient: z.string() }),
   z.object({ kind: z.literal("aside-reply"), id: identity, text }),
   z.object({ kind: z.literal("aside-resolve"), id: identity }),
 ]);
 export const agentProjectActionSchema = z.discriminatedUnion("kind", [
+  organizeSchema,
+  z.object({ kind: z.literal("chat-reset-result"), requestId: identity, started: z.boolean() }),
   z.object({
     kind: z.literal("task-start"),
     taskId: identity,
@@ -251,8 +310,56 @@ function replace<Item extends { id: string }>(
   return items.map((item) => (item.id === id ? change(item) : item));
 }
 
+export function agentProject(
+  project: Project,
+  agentId?: string | null,
+  includePassageNotes = false,
+): Project {
+  return {
+    ...project,
+    earlierChat: undefined,
+    asides: project.asides.filter(({ passage, resolved, messages }) => {
+      if (!passage) return true;
+      if (passage.recipient && passage.recipient !== agentId) return false;
+      if (includePassageNotes) return true;
+      return !!passage.recipient && !resolved && !passage.archived && messages.at(-1)?.author === "human";
+    }),
+  };
+}
+
+export function passageEvent(project: Project, action: HumanProjectAction | AgentProjectAction) {
+  if (action.kind !== "note-add" && action.kind !== "aside-ask" &&
+      action.kind !== "aside-reply" && action.kind !== "aside-resolve") return {};
+  const passage = project.asides.find(aside => aside.id === action.id)?.passage;
+  if (!passage) return {};
+  if (!passage.recipient || action.kind === "aside-resolve") return null;
+  return { to: passage.recipient, change: action.kind === "aside-ask" ? "note-add" : action.kind };
+}
+
 export function awaitsHuman(aside: ProjectAside): boolean {
   return !aside.resolved && aside.messages.at(-1)?.author === "agent";
+}
+
+export function pendingChat(chat: Project["chat"]) {
+  const pending = new Map<string | null, Project["chat"][number]>();
+  for (const message of chat) {
+    if (message.author === "human") pending.set(message.to, message);
+    else {
+      pending.delete(message.agentId);
+      pending.delete(null);
+    }
+  }
+  return pending;
+}
+
+export function acknowledgeChat(project: Project, agentId: string): Project {
+  if (!project.agents.some(agent => agent.id === agentId)) return project;
+  const message = pendingChat(project.chat).get(agentId);
+  if (!message || message.pickedUpAt) return project;
+  return {
+    ...project,
+    chat: project.chat.map(item => item === message ? { ...item, pickedUpAt: new Date().toISOString() } : item),
+  };
 }
 
 export function awaitsAnswer(project: Project): boolean {
@@ -321,12 +428,170 @@ function requireKnown(ids: string[], items: { id: string }[], name: string): voi
     throw Error(`This ${name} is no longer in the workspace.`);
 }
 
+function requireRevision(project: Project, expected: number): void {
+  if (expected !== project.structureRevision)
+    throw Error("The project changed. Read the current revision and try again.");
+}
+
+function validateLinks(
+  tasks: Map<string, ProjectTask>,
+  links: (task: ProjectTask) => string[],
+  cycleMessage: string,
+): void {
+  const incoming = new Map([...tasks.keys()].map((id) => [id, 0]));
+  for (const task of tasks.values()) {
+    for (const id of links(task)) {
+      const count = incoming.get(id);
+      if (count === undefined) throw Error("This task is no longer in the workspace.");
+      incoming.set(id, count + 1);
+    }
+  }
+  const pending = [...tasks.values()].filter(({ id }) => incoming.get(id) === 0);
+  let visited = 0;
+  while (pending.length) {
+    const task = pending.pop()!;
+    visited++;
+    for (const id of links(task)) {
+      const count = incoming.get(id)! - 1;
+      incoming.set(id, count);
+      if (!count) pending.push(tasks.get(id)!);
+    }
+  }
+  if (visited !== tasks.size) throw Error(cycleMessage);
+}
+
+type StructureChange = z.infer<typeof structureChangeSchema>;
+
+function organize(project: Project, changes: StructureChange[], actor: string): Project {
+  const items = new Map(project.tasks.map((task) => [task.id, task]));
+  if (items.size !== project.tasks.length) throw Error("Task IDs must be unique.");
+  const changed = new Set<string>();
+  const placed = new Set<string>();
+  const before = new Map<string | null, string[]>();
+  const created: { id: string; title: string }[] = [];
+  for (const { id, parentId, beforeId, title, blockedBy } of changes) {
+    if (changed.has(id)) throw Error("List each task only once.");
+    changed.add(id);
+    const task = items.get(id);
+    if (!task) {
+      if (!title) throw Error("A new task needs a title.");
+      if (project.topics.some((topic) => topic.id === id))
+        throw Error("This ID already names a topic.");
+      const added = projectTaskSchema.parse({ id, title, parentId, blockedBy });
+      items.set(id, added);
+      created.push({ id, title: added.title });
+    } else if (title !== undefined) {
+      throw Error("Only the human can edit an existing task title.");
+    } else {
+      items.set(id, { ...task, parentId, blockedBy: blockedBy ?? task.blockedBy });
+    }
+    if (blockedBy && new Set(blockedBy).size !== blockedBy.length)
+      throw Error("List each blocker only once.");
+    if (beforeId === undefined && task?.parentId === parentId) continue;
+    placed.add(id);
+    const anchor = beforeId ?? null;
+    const group = before.get(anchor) ?? [];
+    group.push(id);
+    before.set(anchor, group);
+  }
+
+  validateLinks(items, (task) => task.parentId ? [task.parentId] : [], "A task cannot contain itself.");
+  validateLinks(items, (task) => task.blockedBy, "These tasks would block each other.");
+  for (const { id, parentId, beforeId } of changes)
+    if (beforeId && (beforeId === id || items.get(beforeId)?.parentId !== parentId))
+      throw Error("Place the task before another sibling.");
+
+  const pending = project.tasks.map(({ id }) => id).filter((id) => !placed.has(id));
+  pending.push(...(before.get(null) ?? []));
+  const tasks: ProjectTask[] = [];
+  while (pending.length) {
+    const id = pending.pop()!;
+    tasks.push(items.get(id)!);
+    pending.push(...(before.get(id) ?? []));
+  }
+  if (tasks.length !== items.size) throw Error("These sibling positions form a cycle.");
+  tasks.reverse();
+  if (tasks.every((task, index) => {
+    const old = project.tasks[index];
+    return old?.id === task.id && old.parentId === task.parentId &&
+      old.blockedBy.length === task.blockedBy.length &&
+      old.blockedBy.every((id, i) => id === task.blockedBy[i]);
+  })) return project;
+
+  const previous = project.tasks.flatMap(({ id, parentId, blockedBy }, index) =>
+    changed.has(id) ? [{ id, index, parentId, blockedBy }] : [],
+  );
+  const verb = created.length === changes.length ? "added" : "organized";
+  const subject = changes.length === 1
+    ? items.get(changes[0].id)!.title
+    : `${changes.length} items`;
+  const description = `${actor} ${verb} ${subject}`.replace(/\s+/g, " ").trim();
+  const summary = description.length <= 600 ? description
+    : description.slice(0, 599).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…";
+  return {
+    ...project,
+    tasks,
+    structureRevision: project.structureRevision + 1,
+    structureUndo: [...project.structureUndo.slice(1 - structureUndoLimit), { summary, created, previous }],
+  };
+}
+
+function hasWork(project: Project, task: ProjectTask, originalTitle: string): boolean {
+  const link = `inknb://task/${task.id}`;
+  return task.locked || task.title !== originalTitle || task.status !== "todo" || task.history.length > 0 ||
+    task.steps.length > 0 || task.result !== null || task.check !== null ||
+    task.agentId !== null || task.evidence !== null || task.sentBack !== null ||
+    task.redoAfter !== null || task.doneBy !== null || task.topicsBy !== null ||
+    task.brief !== null || task.doneWhen !== null || task.milestone !== null ||
+    task.hours !== null || task.due !== null || task.topicIds !== null ||
+    project.asides.some((aside) => aside.targetId === task.id) ||
+    project.tasks.some((other) => other.redoAfter === task.id) ||
+    project.todos.some((todo) => todo.link?.toLowerCase() === link.toLowerCase()) ||
+    project.chat.some((message) => message.text.toLowerCase().includes(link.toLowerCase()));
+}
+
+function undoStructure(project: Project): Project {
+  const entry = project.structureUndo.at(-1);
+  if (!entry) throw Error("There is no change to undo.");
+  const items = new Map(project.tasks.map((task) => [task.id, task]));
+  const restored = new Set(entry.previous.map(({ id }) => id));
+  const created = new Map(entry.created.map(({ id, title }) => [id, title]));
+  const tasks = project.tasks.filter(({ id }) => !restored.has(id) && !created.has(id));
+  for (const { id, index, parentId, blockedBy } of entry.previous) {
+    const task = items.get(id);
+    if (task) tasks.splice(index, 0, { ...task, parentId, blockedBy });
+  }
+  for (const [id, title] of created) {
+    const task = items.get(id);
+    if (task && hasWork(project, task, title))
+      tasks.push({ ...task, parentId: null, blockedBy: [] });
+  }
+  return {
+    ...project,
+    tasks,
+    structureRevision: project.structureRevision + 1,
+    structureUndo: project.structureUndo.slice(0, -1),
+  };
+}
+
 export function applyHumanAction(
   project: Project,
   action: HumanProjectAction,
 ): Project {
+  if (action.kind === "chat-clear") {
+    const agent = project.agents.find(item => item.id === action.agentId);
+    if (agent?.role.toLowerCase() !== "coordinator") throw Error("Choose the coordinator first.");
+    if (project.chatReset?.id === action.id) return project;
+    return {
+      ...project,
+      chatReset: {
+        id: action.id, agentId: action.agentId, count: project.chat.length,
+        requestedAt: new Date().toISOString(), status: "pending",
+      },
+    };
+  }
   if (action.kind === "chat-send") {
-    if (!action.text && !action.comments.length) throw Error("Write a message or a comment.");
+    if (!action.text.trim()) throw Error("Write a message.");
     if (action.to && !project.agents.some(({ id }) => id === action.to))
       throw Error("This agent has left the workspace. Choose another one.");
     return {
@@ -338,7 +603,7 @@ export function applyHumanAction(
           author: "human",
           agentId: null,
           text: action.text,
-          comments: action.comments,
+          comments: [],
           question: null,
           to: action.to,
           createdAt: new Date().toISOString(),
@@ -346,34 +611,42 @@ export function applyHumanAction(
       ],
     };
   }
-  if (action.kind === "task-add")
+  if (action.kind === "task-lock")
     return {
       ...project,
-      tasks: [
-        ...project.tasks,
-        projectTaskSchema.parse({
-          id: action.id,
-          title: action.title,
-        }),
-      ],
+      tasks: replace(project.tasks, action.id, task => ({ ...task, locked: action.locked })),
+      structureRevision: project.structureRevision + 1,
     };
+  if (action.kind === "project-undo") {
+    requireRevision(project, action.revision);
+    return undoStructure(project);
+  }
+  if (action.kind === "task-add") {
+    const { id, title, parentId = null } = action;
+    if (project.tasks.some((task) => task.id === id)) throw Error("This task already exists.");
+    return organize(project, [{ id, title, parentId }], "You");
+  }
   if (action.kind === "task-update") {
-    const { blockedBy, topicIds } = action.patch;
+    const { parentId, beforeId, blockedBy, ...fields } = action.patch;
+    const { topicIds } = fields;
     if (topicIds) requireKnown(topicIds, project.topics, "topic");
-    if (blockedBy) {
-      requireKnown(blockedBy, project.tasks, "task");
-      const later = dependents(project.tasks, action.id);
-      if (
-        blockedBy.includes(action.id) ||
-        later.some((task) => blockedBy.includes(task.id))
-      )
-        throw Error("These tasks would block each other.");
-    }
+    const task = project.tasks.find(({ id }) => id === action.id);
+    if (!task) throw Error("This task is no longer in the workspace.");
+    const moved = parentId !== undefined || beforeId !== undefined || blockedBy !== undefined
+      ? organize(project, [{
+          id: action.id,
+          parentId: parentId === undefined ? task.parentId : parentId,
+          beforeId,
+          blockedBy,
+        }], "You")
+      : project;
+    if (!Object.keys(fields).length) return moved;
     return {
-      ...project,
-      tasks: replace(project.tasks, action.id, (task) => ({
+      ...moved,
+      structureRevision: project.structureRevision + 1,
+      tasks: replace(moved.tasks, action.id, (task) => ({
         ...task,
-        ...action.patch,
+        ...fields,
         ...(topicIds ? { topicsBy: "human" as const } : {}),
         ...(topicIds?.length && task.doneBy === "agent"
           ? { status: "review" as const, doneBy: null }
@@ -455,7 +728,11 @@ export function applyHumanAction(
       todos: replace(project.todos, action.id, (todo) => ({ ...todo, done: action.done })),
     };
   if (action.kind === "note-add") {
-    requireKnown([action.targetId], [...project.tasks, ...project.topics], "item");
+    if (project.asides.some(aside => aside.id === action.id)) throw Error("This note already exists.");
+    if (action.passage) {
+      const source = [...project.chat, ...(project.earlierChat ?? [])].find(item => item.id === action.targetId);
+      if (source?.author !== "agent") throw Error("This message is no longer available.");
+    } else requireKnown([action.targetId], [...project.tasks, ...project.topics], "item");
     return {
       ...project,
       asides: [
@@ -464,6 +741,7 @@ export function applyHumanAction(
           id: action.id,
           targetId: action.targetId,
           kind: "note",
+          ...(action.passage && { passage: { ...action.passage, recipient: null } }),
           resolved: false,
           messages: [
             {
@@ -478,18 +756,39 @@ export function applyHumanAction(
       ],
     };
   }
-  if (action.kind === "task-remove")
+  if (action.kind === "aside-ask" || action.kind === "aside-reply") {
+    const aside = project.asides.find(item => item.id === action.id);
+    if (action.kind === "aside-ask") {
+      const source = [...project.chat, ...(project.earlierChat ?? [])].find(item => item.id === aside?.targetId);
+      if (!aside?.passage || aside.resolved || aside.passage.recipient || !source?.agentId ||
+          source.agentId !== action.recipient || !project.agents.some(agent => agent.id === action.recipient))
+        throw Error("This note cannot be sent to that author.");
+      const passage = { ...aside.passage, recipient: action.recipient };
+      return { ...project, asides: replace(project.asides, aside.id, item => ({ ...item, passage })) };
+    }
+    if (aside?.passage && (aside.resolved || !project.agents.some(agent => agent.id === aside.passage?.recipient)))
+      throw Error("This conversation is unavailable.");
+  }
+  if (action.kind === "task-remove") {
+    const removed = project.tasks.find(({ id }) => id === action.id);
+    if (!removed) return project;
+    const children = project.tasks.filter((task) => task.parentId === removed.id);
     return {
       ...project,
+      structureRevision: project.structureRevision + 1,
+      structureUndo: [],
       tasks: project.tasks
-        .filter((task) => task.id !== action.id)
+        .filter((task) => task.parentId !== removed.id)
+        .flatMap((task) => task.id === removed.id ? children : [task])
         .map((task) => ({
           ...task,
-          blockedBy: task.blockedBy.filter((id) => id !== action.id),
-          redoAfter: task.redoAfter === action.id ? null : task.redoAfter,
+          parentId: task.parentId === removed.id ? removed.parentId : task.parentId,
+          blockedBy: task.blockedBy.filter((id) => id !== removed.id),
+          redoAfter: task.redoAfter === removed.id ? null : task.redoAfter,
         })),
-      asides: project.asides.filter((aside) => aside.targetId !== action.id),
+      asides: project.asides.filter((aside) => aside.targetId !== removed.id),
     };
+  }
   return {
     ...project,
     asides: replace(project.asides, action.id, (aside) =>
@@ -497,6 +796,7 @@ export function applyHumanAction(
         ? { ...aside, resolved: true }
         : {
             ...aside,
+            ...(aside.passage && { passage: { ...aside.passage, archived: false } }),
             messages: [
               ...aside.messages,
               {
@@ -524,6 +824,21 @@ export function applyAgentAction(
   action: AgentProjectAction,
   agentId: string | null,
 ): Project {
+  if (action.kind === "chat-reset-result") {
+    const request = project.chatReset;
+    if (!request || request.id !== action.requestId || request.agentId !== agentId)
+      throw Error("This session request does not match the coordinator.");
+    if (request.status !== "pending") return project;
+    if (!action.started) return { ...project, chatReset: { ...request, status: "failed" } };
+    return {
+      ...project,
+      chatReset: { ...request, status: "started" },
+      asides: project.asides.map(aside => aside.passage?.recipient
+        ? { ...aside, passage: { ...aside.passage, archived: true } } : aside),
+      earlierChat: [...(project.earlierChat ?? []), ...project.chat.slice(0, request.count)],
+      chat: project.chat.slice(request.count),
+    };
+  }
   if (action.kind === "agent-join") {
     const agent = projectAgentSchema.parse({ id: agentId, name: action.name, role: action.role });
     return {
@@ -535,6 +850,28 @@ export function applyAgentAction(
   }
   if (action.kind === "agent-leave")
     return { ...project, agents: project.agents.filter(({ id }) => id !== agentId) };
+  if (action.kind === "project-organize") {
+    const agent = project.agents.find(({ id }) => id === agentId);
+    if (!agent) throw Error("Join the workspace with project_agent_join before organizing tasks.");
+    requireRevision(project, action.revision);
+    const next = organize(project, organizeSchema.parse(action).changes, agent.name);
+    const locked = project.tasks.filter(task => task.locked);
+    if (!locked.length) return next;
+    const byId = new Map(next.tasks.map(task => [task.id, task]));
+    const children = (tasks: ProjectTask[], id: string) =>
+      tasks.filter(task => task.parentId === id).map(task => task.id);
+    const sameIds = (left: string[], right: string[]) =>
+      left.length === right.length && left.every((id, index) => id === right[index]);
+    for (const task of locked) {
+      const updated = byId.get(task.id)!;
+      if (updated.parentId !== task.parentId ||
+          action.changes.some(change => change.id === task.id && change.beforeId !== undefined) ||
+          !sameIds(task.blockedBy, updated.blockedBy) ||
+          !sameIds(children(project.tasks, task.id), children(next.tasks, task.id)))
+        throw Error(`“${task.title}” is locked. Leave its placement, blockers and sub-items unchanged.`);
+    }
+    return next;
+  }
   if (["chat-reply", "todo-set", "todo-remove", "lesson-ask"].includes(action.kind)) {
     if (!agentId || !project.agents.some(({ id }) => id === agentId))
       throw Error("Join the workspace with project_agent_join before writing here.");
@@ -563,7 +900,8 @@ export function applyAgentAction(
   if (action.kind === "todo-set") {
     requireLinked(action.link ?? "", project);
     const current = project.todos.find(({ id }) => id === action.todoId);
-    if (!current && project.todos.filter(({ done }) => !done).length >= openTodos)
+    if (action.link === "inknb://boundary") throw Error("Discuss review preferences in Chat.");
+    if (!current && project.todos.filter(({ done, link }) => !done && link !== "inknb://boundary").length >= openTodos)
       throw Error(`The human already has ${openTodos} open to-dos. Remove or merge one first.`);
     const todo = {
       id: action.todoId,
@@ -578,17 +916,22 @@ export function applyAgentAction(
     };
   }
   if (action.kind === "chat-reply") {
+    if (project.earlierChat?.some(message => message.id === action.messageId)) return project;
     if (project.chat.some((message) => message.id === action.messageId && message.author === "human"))
       throw Error("messageId already names the human's message.");
+    if (/inknb:\/\/boundary/i.test(action.text + (action.question ?? "")))
+      throw Error("Keep review preferences internal. Organize the project without requiring setup.");
     const visible = action.text.replace(/\]\([^)\s]*\)/g, "]");
     if (visible.length > 400) throw Error("Keep text to at most 400 characters, not counting link addresses.");
     if (visible.split("\n").some((line) => line.length > 200))
       throw Error("Split text into paragraphs or list items of at most 200 characters.");
     requireLinked(action.text, project);
     const lastSent = project.chat.map(({ author }) => author).lastIndexOf("human");
+    const protectedCount = project.chatReset?.status === "pending" ? project.chatReset.count : 0;
     const answered = project.chat.filter(
       (message, index) =>
-        index <= lastSent ||
+        index < protectedCount || index <= lastSent ||
+        project.asides.some(aside => aside.passage && aside.targetId === message.id) ||
         (message.agentId !== agentId && project.agents.some(({ id }) => id === message.agentId)),
     );
     if (answered.some((message) => message.id === action.messageId)) return project;
@@ -712,6 +1055,8 @@ export function applyAgentAction(
     };
   }
   if (action.kind === "topic-set") {
+    if (project.tasks.some(({ id }) => id === action.topicId))
+      throw Error("This ID already names a task.");
     const current = project.topics.find(({ id }) => id === action.topicId);
     const kept = action.level === (current?.level ?? null) ? (current?.reason ?? null) : null;
     const reason = action.reason ?? kept;
@@ -774,10 +1119,12 @@ export function applyAgentAction(
   }
   return {
     ...project,
-    asides: replace(project.asides, action.asideId, (aside) =>
-      aside.messages.some((entry) => entry.id === action.messageId)
+    asides: replace(project.asides, action.asideId, (aside) => {
+      if (aside.passage && (!agentId || aside.passage.recipient !== agentId || aside.resolved || aside.passage.archived))
+        throw Error("This aside is unavailable.");
+      return aside.messages.some((entry) => entry.id === action.messageId)
         ? aside
-        : { ...aside, messages: [...aside.messages, message(action.messageId)] },
-    ),
+        : { ...aside, messages: [...aside.messages, message(action.messageId)] };
+    }),
   };
 }

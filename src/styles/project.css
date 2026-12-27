@@ -1,4 +1,16 @@
+.writing-window-drag:has(~ .project-page) {
+  background: var(--material-reading);
+}
+.writing-window-drag:has(~ .project-page)::after {
+  position: absolute;
+  inset: 100% 0 auto;
+  height: var(--space-3);
+  background: linear-gradient(var(--surface), transparent);
+  content: "";
+  pointer-events: none;
+}
 .project-page {
+  scroll-padding-block-start: calc(var(--toolbar-height, 52px) + var(--space-3));
   grid-row: 2;
   height: 100%;
   overflow: auto;
@@ -14,7 +26,9 @@
   padding: calc(var(--toolbar-height, 52px) + var(--space-2)) var(--space-6) var(--space-8);
 }
 .project-content[data-page="chat"] {
-  min-height: 100%;
+  max-width: none;
+  min-height: 100dvh;
+  padding-inline: clamp(var(--space-6), 5%, var(--conversation-gap));
   padding-block-end: 0;
   display: grid;
 }
@@ -68,6 +82,40 @@
   padding: var(--space-1) var(--space-2);
   background: var(--human-message-surface);
   border-radius: var(--radius-control);
+}
+.project-aside[data-layout="annotation"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  background: var(--material-annotation);
+  border-radius: var(--radius-control);
+}
+.project-aside[data-layout="annotation"] p {
+  min-width: 0;
+  margin: 0;
+  padding-block: var(--space-1);
+  white-space: pre-wrap;
+}
+.project-aside[data-layout="annotation"] > :last-child {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: var(--text-detail-size);
+  overflow-wrap: anywhere;
+}
+.project-aside[data-layout="annotation"] .text-button {
+  color: var(--accent);
+}
+.project-aside[data-layout="annotation"] .text-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .library-content .space-switcher {
   margin-inline-start: calc(-1 * var(--space-2));
@@ -123,4 +171,20 @@
 .pomodoro [data-finished] {
   color: var(--accent);
   font-weight: var(--weight-heading);
+}
+.project-undo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+  color: var(--muted);
+  font: var(--text-detail-size)/var(--text-detail-height) var(--interface-font);
+}
+.project-undo > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-undo .text-button {
+  color: var(--accent);
 }

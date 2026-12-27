@@ -8,23 +8,15 @@
   flex: 1;
   margin: 0;
 }
-.task-views {
-  display: flex;
-  gap: 2px;
+.task-view {
+  flex: none;
 }
-.task-views > button {
-  min-height: var(--control-small-height);
-  padding: var(--space-1) var(--space-3);
-  color: var(--muted);
-  font: var(--text-detail-size)/var(--text-detail-height) var(--interface-font);
-  border-radius: var(--radius-control);
-}
-.task-views > button:hover {
+.task-header .task-view[data-pressed],
+.task-header .task-view[aria-expanded="true"] {
   color: var(--ink);
 }
-.task-views > button[aria-pressed="true"] {
-  color: var(--ink);
-  background: var(--control-fill);
+.project-hint .task-contact {
+  color: var(--accent);
 }
 .project-tasks button[data-focus-visible] {
   outline: 2px solid var(--accent);
@@ -59,9 +51,10 @@
   font-weight: 400;
 }
 .task-row {
+  --task-line: calc(var(--text-body-height) + 2 * var(--space-2));
   display: flex;
-  align-items: center;
-  min-height: 40px;
+  align-items: flex-start;
+  min-height: var(--control-row-height);
   margin-inline: calc(-1 * var(--space-2));
   padding-inline-end: var(--space-1);
   border-radius: var(--radius-control);
@@ -77,31 +70,50 @@
   width: 32px;
   border-radius: var(--radius-control);
 }
+.task-row > :is(.task-toggle, .task-step, .task-more, .task-row-lock) {
+  height: var(--task-line);
+}
+.task-row > .task-chips {
+  align-items: center;
+  padding-block-start: calc((var(--task-line) - var(--control-row-height)) / 2);
+}
 .task-open {
   display: flex;
   align-items: baseline;
+  align-content: center;
   flex: 1;
   flex-wrap: wrap;
   align-self: stretch;
   gap: 0 var(--space-3);
   min-width: 0;
-  padding: 10px var(--space-2) 10px var(--space-1);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-1);
   color: var(--ink);
   font: var(--text-body-size)/var(--text-body-height) var(--interface-font);
   text-align: start;
   border-radius: var(--radius-control);
+  cursor: pointer;
 }
-.task-open > span {
+.task-name, .task-note {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .task-open > small {
-  max-width: 100%;
-  overflow: hidden;
   color: var(--muted);
-  font-size: var(--text-detail-size);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font: var(--text-detail-size)/var(--text-detail-height) var(--interface-font);
+}
+.task-open .task-note {
+  flex-basis: 100%;
+  margin-block-start: var(--space-1);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.task-open .task-note[data-blocked] {
+  color: var(--danger);
+}
+.task-open .task-state[data-status="review"] {
+  color: var(--accent);
 }
 .task-row[data-done] .task-open {
   color: var(--muted);
@@ -109,6 +121,7 @@
 .task-row > .count-badge {
   flex: none;
   margin-inline: var(--space-2);
+  margin-block-start: calc((var(--task-line) - var(--badge-size)) / 2);
   color: var(--on-accent);
   background: var(--accent);
 }
@@ -152,9 +165,8 @@
   stroke: var(--muted);
   stroke-width: 1.5;
 }
-.task-status .task-progress {
-  stroke: var(--warning);
-  stroke-width: 4.5;
+.task-status[data-status="in-progress"] {
+  color: var(--warning);
 }
 .task-status:is([data-status="in-progress"], [data-status="checking"]) {
   stroke: var(--warning);
@@ -180,7 +192,7 @@
 .task-add {
   display: flex;
   align-items: center;
-  min-height: 40px;
+  min-height: var(--control-row-height);
   margin-inline: calc(-1 * var(--space-2));
   padding-inline-end: var(--space-3);
   color: var(--muted);
@@ -210,7 +222,7 @@
 .task-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 232px;
-  column-gap: 64px;
+  column-gap: var(--space-8);
 }
 .task-page > nav {
   display: flex;
@@ -277,7 +289,7 @@
   color: var(--muted);
 }
 .task-section {
-  margin-block-start: var(--space-8);
+  margin-block-start: var(--space-6);
 }
 .task-section h2 {
   margin: 0 0 var(--space-2);
@@ -405,15 +417,20 @@
     padding-block-end: 0;
   }
   .task-open {
-    flex-basis: calc(100% - 80px);
+    flex-basis: 0;
   }
   .task-chip[data-empty]:not(:focus-within, :has([aria-expanded="true"])) {
     width: 0;
     overflow: hidden;
   }
-  .task-chips {
+  .task-row > .task-chips {
+    padding-block-start: 0;
     flex-basis: 100%;
     margin-inline-start: 28px;
+  }
+  .task-chips:not(:has(.task-chip:not([data-empty]), :focus-within, [aria-expanded="true"])) {
+    height: 0;
+    overflow: hidden;
   }
   .task-chips:has(.task-chip:not([data-empty])) {
     margin-block-end: var(--space-2);
@@ -421,4 +438,92 @@
   .task-chip:not([data-empty]) {
     width: auto;
   }
+}
+.task-indent, .task-row > .task-fold {
+  flex: none;
+  width: var(--control-small-height);
+}
+.task-outline > li:has(ul) + li,
+.task-outline > li + li:has(ul) {
+  margin-block-start: var(--space-4);
+}
+.task-outline > li > .task-row .task-name {
+  font: var(--weight-heading) var(--text-heading-size)/var(--text-heading-height) var(--interface-font);
+}
+.task-outline + .task-add {
+  padding-inline-start: var(--control-small-height);
+  margin-block: var(--space-2) var(--space-3);
+}
+.task-outline[data-flat] .task-indent {
+  display: none;
+}
+.task-outline[data-flat] + .task-add {
+  padding-inline-start: 0;
+}
+.task-row > .task-more {
+  flex: none;
+  margin-inline: var(--space-2);
+}
+.task-children > .task-more {
+  margin-inline-start: var(--control-small-height);
+}
+.task-field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin-block-start: var(--space-3);
+}
+.task-lock[aria-pressed="true"] {
+  color: var(--accent);
+}
+.task-field:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: var(--space-1);
+}
+.task-page .task-evidence {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.task-page .task-evidence svg {
+  flex: none;
+}
+.task-path {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.task-path .text-button, .task-path span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-path svg {
+  flex: none;
+}
+.task-children {
+  container-type: inline-size;
+}
+@container (max-width: 640px) {
+  .task-row .task-chips {
+    flex-wrap: wrap;
+    max-width: 90%;
+  }
+}
+.task-row-lock {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.task-row:not(:hover, :focus-within) .task-row-lock:not([data-locked]) {
+  opacity: 0;
+}
+.task-row-lock[data-locked] .icon-button {
+  transition: none;
+  color: var(--accent);
+}
+.task-lock {
+  flex: none;
+  margin-inline: var(--space-2);
 }

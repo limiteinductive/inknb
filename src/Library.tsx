@@ -154,7 +154,9 @@ export default function Library({
   );
   const draggedIds = useRef<string[]>([]);
   const resize = useRef<{ start: number; width: number } | null>(null);
-  const available = library.documents.filter(({ title }) => title !== boundaryTitle);
+  const hidden = new Map(library.documents.filter(entry => entry.title === boundaryTitle)
+    .map(entry => [entry.id, entry.parentId]));
+  const available = library.documents.filter(entry => !hidden.has(entry.id));
   const documentCounts = new Map<string, number>();
   const parents = new Map(
     workspace.nodes.map((node) => [node.id, node.parentId]),
@@ -176,10 +178,11 @@ export default function Library({
   }
   const nodes = flat
     ? documents.map((result) => result.entry)
-    : workspace.nodes;
+    : [...library.collections, ...available];
   const children = new Map<string | null, LibraryNode[]>();
   for (const node of nodes) {
-    const parentId = flat ? null : node.parentId;
+    let parentId = flat ? null : node.parentId;
+    while (parentId && hidden.has(parentId)) parentId = hidden.get(parentId) ?? null;
     children.set(parentId, [...(children.get(parentId) ?? []), node]);
   }
   const activity = new Map<string, number>();
