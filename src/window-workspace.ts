@@ -496,6 +496,7 @@ class WindowWorkspace implements DocumentHost {
       }
     }
     if (["text-larger", "text-smaller", "text-reset"].includes(command)) {
+      if (!window.dispatchEvent(new CustomEvent("inknb-text-size", { detail: command, cancelable: true }))) return;
       const change = command === "text-larger" ? "increase" : command === "text-smaller" ? "decrease" : "reset";
       await invoke("configuration_font_size", { change });
       return;
